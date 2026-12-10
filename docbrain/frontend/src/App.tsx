@@ -1,4 +1,4 @@
-import { Database, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
+import { Database, LogOut, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Ambient } from '@/components/Ambient'
 import { UsageBadge } from '@/components/UsageBadge'
@@ -16,6 +16,9 @@ import { useChats } from '@/lib/chats'
 type Tab = 'chat' | 'data' | 'flow' | 'settings'
 
 export default function App() {
+  const [who, setWho] = useState<{ auth: boolean; user: string | null }>({ auth: false, user: null }) // is a sign-in set up on this server?
+  useEffect(() => { fetch('/api/whoami').then((r) => (r.ok ? r.json() : null)).then((w) => w && setWho(w)).catch(() => {}) }, [])
+  async function signOut() { try { await fetch('/logout', { method: 'POST' }) } finally { location.href = '/login' } }
   const [docs, setDocs] = useState<Doc[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
   const [folder, setFolder] = useState<number | null>(null)
@@ -114,6 +117,7 @@ export default function App() {
             <UsageBadge usage={usage} live={live} onSettings={() => { sessionStorage.setItem('settingsSection', 'usage'); setTab('settings') }} />
           )}
           {tabBtn('settings', 'Settings', <Settings className="size-4" />)}
+          {who.auth && <button type="button" onClick={signOut} aria-label="Sign out" title={who.user ? `Signed in as ${who.user}. Click to sign out` : 'Sign out'} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground"><LogOut className="size-4" /><span className="hidden sm:inline">Sign out</span></button>}
         </div>
         <div className={cn('-mx-3 -mb-3 min-h-0 flex-1 sm:-mx-6 sm:-mb-6', tab === 'chat' ? 'overflow-hidden' : 'overflow-auto px-3 pb-3 sm:px-6 sm:pb-6')}>
           {tab === 'settings' ? <SettingsPage />

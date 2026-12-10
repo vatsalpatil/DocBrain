@@ -28,7 +28,7 @@ COOKIE = "docbrain_auth"
 ACCESS_TTL, REFRESH_TTL, CODE_TTL = 24 * 3600, 90 * 24 * 3600, 300
 _lock = threading.Lock()
 _codes: dict[str, dict] = {}  # short-lived authorization codes (memory only)
-OPEN_PATHS = ("/login", "/.well-known/", "/oauth/")  # reachable without being signed in (the OAuth pages check the password themselves)
+OPEN_PATHS = ("/login", "/logout", "/.well-known/", "/oauth/")  # reachable without being signed in (the OAuth pages check the password themselves)
 
 
 def password() -> str | None:
@@ -144,6 +144,19 @@ def _safe_next(n: str) -> str:
 @router.get("/login")
 def login_page(next: str = "/"):
     return _page("Sign in to DocBrain", "Enter your user ID and password to open your documents." if username() else "Enter the password to open your documents.", "/login?" + urlencode({"next": _safe_next(next)}))
+
+
+@router.post("/logout")
+def logout():
+    """Signs this browser out (clears the cookie). Apps connected through MCP keep their own tokens."""
+    r = JSONResponse({"ok": True})
+    r.delete_cookie(COOKIE, path="/", samesite="lax")
+    return r
+
+
+@router.get("/api/whoami")
+def whoami():
+    return {"auth": bool(password()), "user": username()}
 
 
 @router.post("/login")

@@ -925,3 +925,18 @@ def test_user_id_and_password_login_and_public_demo_protection(tmp_path, monkeyp
     assert c.put("/api/settings", json={"memory": False}, headers=good).status_code == 403
     assert c.delete("/api/documents/1", headers=good).status_code == 403
     assert c.get("/api/settings", headers=good).status_code == 200
+
+
+def test_sign_out_clears_the_session(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DB", str(tmp_path / "so.db"))
+    monkeypatch.setenv("DOCBRAIN_SETTINGS", str(tmp_path / "s.json"))
+    monkeypatch.setenv("DOCBRAIN_PASSWORD", "test-pass-only")
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    c = TestClient(main.app, follow_redirects=False)
+    assert c.post("/login", data={"username": "admin", "password": "test-pass-only"}).status_code == 303
+    assert c.get("/api/whoami").json() == {"auth": True, "user": "admin"}
+    assert c.get("/api/documents").status_code == 200
+    assert c.post("/logout").json() == {"ok": True}
+    assert c.get("/api/documents").status_code == 401            # cookie is gone: signed out
+    monkeypatch.delenv("DOCBRAIN_PASSWORD")
+    assert c.get("/api/whoami").json() == {"auth": False, "user": None}   # local use: no sign-in, so no button

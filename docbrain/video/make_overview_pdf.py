@@ -23,10 +23,13 @@ link = lambda u, t=None: f'<font color="#6d5cf0"><u><a href="{u}">{t or u}</a></
 
 def header(c, d):
     c.saveState(); w, h = A4
-    c.setFillColor(colors.HexColor("#171433")); c.rect(0, h - 38 * mm, w, 38 * mm, fill=1, stroke=0)
+    band = 38 * mm
+    c.setFillColor(colors.HexColor("#171433")); c.rect(0, h - band, w, band, fill=1, stroke=0)
+    clip = c.beginPath(); clip.rect(0, h - band, w, band); c.clipPath(clip, stroke=0, fill=0)   # the soft circles stay inside the band: no hard line across them
     c.setFillColor(PURPLE); c.circle(w - 28 * mm, h - 8 * mm, 34 * mm, fill=1, stroke=0)
-    c.setFillColor(CYAN); c.circle(w - 4 * mm, h - 38 * mm, 18 * mm, fill=1, stroke=0)
-    c.setFillColor(colors.HexColor("#171433")); c.rect(0, h - 38 * mm, w, 0.2 * mm, fill=1, stroke=0)
+    c.setFillColor(CYAN); c.circle(w - 4 * mm, h - band, 18 * mm, fill=1, stroke=0)
+    c.restoreState()
+    c.saveState()
     c.setFont("Helvetica", 7.8); c.setFillColor(MUTED); c.drawString(15 * mm, 9 * mm, "DocBrain  |  Vatsal Patil  |  github.com/vatsalpatil/DocBrain"); c.drawRightString(w - 15 * mm, 9 * mm, f"Page {d.page}")
     c.restoreState()
 
@@ -56,7 +59,7 @@ for q in ['<b>Chat</b> tab: <i>"How many employees does Hari Krishna have?"</i> 
     body.append(Paragraph(q, B, bulletText="•"))
 body.append(Paragraph("How it answers your four areas", H2))
 rows = [[Paragraph(x, TH) for x in ("Area requested", "What you can see in this project")],
-        [Paragraph("<b>Raw footage / voice capture</b>", TC), Paragraph("Microphone dictation types as you speak (browser speech engine, with an automatic fallback to a local Whisper model when the browser blocks it). Audio and video files are transcribed locally with faster-whisper and become searchable. The original voice pipeline (microphone capture, Whisper, insights, text to speech) is in the same repository.", TC)],
+        [Paragraph("<b>Raw footage / voice capture</b>", TC), Paragraph("Microphone dictation types as you speak (browser speech engine, with an automatic fallback to a local Whisper model when the browser blocks it). Audio and video files are transcribed locally with faster-whisper and become searchable.", TC)],
         [Paragraph("<b>Custom / studio models</b>", TC), Paragraph("This project uses pretrained models (Whisper, hosted LLMs) and is about choosing and orchestrating them: a router ranks models per question (vision, long context, complexity), prefers free efficient ones, and fixes temperature and seed so answers repeat. It does not train models from scratch.", TC)],
         [Paragraph("<b>Voice APIs in a live environment</b>", TC), Paragraph("Deployed on a real server with a domain, HTTPS, sign-in and a persistent volume. Live streaming answers, live dictation, an MCP endpoint for Claude with browser sign-in (OAuth), usage tracking and an activity log.", TC)],
         [Paragraph("<b>Strengths and limits of AI platforms, combined</b>", TC), Paragraph("Local Whisper (private, offline) + hosted LLMs via OpenRouter (strong, rate-limited) + browser speech (instant, blocked in some browsers). Key pool with automatic failover, model fallback on empty or failed replies, answers restricted to the retrieved excerpts with sources, web search only when asked.", TC)]]
@@ -65,22 +68,47 @@ t.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, 0), PURPLE), ("BACKGROUND", (
                        ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#dcdaf7")), ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4), ("LEFTPADDING", (0, 0), (-1, -1), 6)]))
 body.append(t)
 S += body
-S.append(PageBreak())
-S.append(Paragraph("A look inside", H2))
-cap = lambda s: Paragraph(s, SM)
-grid = [[shot("chat", 72 * mm), shot("scope", 72 * mm)], [cap("Streaming answer: KPI cards, chart, table and source badges"), cap("Folder-and-file picker, then KPI cards and a chart from the exact figures")],
-        [shot("web", 72 * mm), shot("how", 72 * mm)], [cap("Web search results join the answer, with links"), cap("Interactive architecture map with guided tours")],
-        [shot("data", 72 * mm), shot("mcp", 72 * mm)], [cap("Any file type, nested folders, built-in viewer"), cap("Settings: connect Claude through MCP with one address")]]
-g = Table(grid, colWidths=[90 * mm, 90 * mm]); g.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP"), ("BOTTOMPADDING", (0, 1), (-1, 1), 6), ("BOTTOMPADDING", (0, 3), (-1, 3), 6), ("BOTTOMPADDING", (0, 5), (-1, 5), 2), ("LEFTPADDING", (0, 0), (-1, -1), 2), ("RIGHTPADDING", (0, 0), (-1, -1), 2)]))
-S.append(g)
 S.append(Paragraph("Built with", H2))
 S.append(Paragraph("FastAPI, SQLite full-text search (FTS5), faster-whisper, OpenRouter, MCP (Model Context Protocol), React, Vite, TypeScript, Tailwind CSS, Playwright and ffmpeg for the tutorial video. 72 automated backend tests. Deployed with Dokploy.", P))
 S.append(Paragraph("Links", H2))
-for u, t_ in [("https://github.com/vatsalpatil/DocBrain", "DocBrain on GitHub (source, README, getting-started guide)"), ("https://docbrain.laveyent.com", "Live demo"),
-              ("https://dashtor.laveyent.com", "Dashtor: my personal AI dashboard maker (live)"), ("https://github.com/vatsalpatil/AutoDashMaker", "Dashtor source code (repository name: AutoDashMaker), open source")]:
+for u, t_ in [("https://github.com/vatsalpatil/DocBrain", "DocBrain on GitHub (source, README, getting-started guide)"), ("https://docbrain.laveyent.com", "Live demo")]:
     S.append(Paragraph(f"{link(u)} &nbsp;-&nbsp; {t_}", B, bulletText="•"))
 S.append(Spacer(1, 4))
 S.append(Paragraph("Notes: the Hari Krishna Exports knowledge base in the demo uses only public information with sources and dates; the sales and inventory data is synthetic sample data created for the demo.", SM))
+S.append(PageBreak())
+S.append(Paragraph("A look inside <font size=8.5 color='#5c5c78'>(frames from the tutorial video, with what each shows)</font>", H2))
+NT = ParagraphStyle("nt", parent=P, fontSize=9, leading=12.2, leftIndent=10, bulletIndent=0, textColor=INK)
+IT = ParagraphStyle("it", parent=P, fontName="Helvetica-Bold", fontSize=11, leading=14, textColor=PURPLE, spaceBefore=5, spaceAfter=1)
+SHOTS = [
+    ("chat", "1. Ask in plain language",
+     'I asked: <i>"How many employees does Hari Krishna have, and how much does it produce per month?"</i> DocBrain searched the 51 files in the demo, found the right one, and wrote the answer.',
+     ["<b>KPI cards</b> pull out the headline numbers (about 8,000 employees; more than 40,000 carats a month).", "A <b>chart</b> is built from the same figures, and every fact ends with a <b>source badge</b> naming the file it came from.",
+      "The facts come from public sources and are labelled with their source and date."]),
+    ("steps", "2. Watch it think",
+     "Before the answer appears, DocBrain shows the steps it takes. This is also what stops it from guessing: it only answers from the text it finds.",
+     ["<b>Understanding your question:</b> key words are picked out and typos repaired.", "<b>Searching your documents:</b> here, only the 5 files in the folder I chose.",
+      "<b>Reading the best matches</b> (it names the files) and then <b>writing the answer</b>."]),
+    ("scope", "3. Limit it to chosen folders, get exact figures",
+     'The chip under the chat box says <b>Jewellery Business / Sales</b>: I picked that folder from a tree of all folders, so the answer uses only those files. I asked <i>"What is the gross margin of sales in 2026?"</i>',
+     ["Gross margin <b>26.3%</b> on revenue of INR 2,408,400,360, shown as KPI cards and a bar chart of revenue, cost of goods and gross profit.", "The bullets repeat each number with its source file. The sales data is synthetic sample data made for the demo."]),
+    ("web", "4. Web search next to your own files",
+     'I switched on the <b>globe</b> button and asked <i>"Search the web for Savji Dholakia and what he is known for"</i>. Web results are added to what the files say.',
+     ["Web facts show the site as a badge (for example en.wikipedia.org); facts from the company files show the file name.", "The pages used are linked under the answer. The web is searched only when you ask, and only the search words leave the server."]),
+    ("data", "5. Any file type, in folders, with a built-in viewer",
+     "The Data sources tab holds the files in nested folders. Opening a file shows it in its original form: tables for Excel and CSV, slides, PDFs, images, and players for audio and video.",
+     ["Supported: PDF, Word, PowerPoint, Excel/CSV, JSON, text, images, audio and video (up to 50 MB each).", "Audio and video are transcribed locally with Whisper, so their speech becomes searchable text too."]),
+    ("memory", "6. It learns, and you stay in control",
+     "After a good answer DocBrain keeps a short dated note (question, answer, sources) so related questions in a new chat start from what it already found. Settings shows every note and lets you delete one, delete all, or switch memory off.",
+     ["Each note says where it came from (your documents or the web) and how often it was used.", "A <b>Data &amp; activity</b> page beside it shows what is stored (files, folders, storage) and a log of questions, web searches and uploads that can be switched off or cleared."]),
+    ("mcp", "7. Connect Claude (MCP)",
+     "DocBrain is also a tool server for other AI apps through the Model Context Protocol. Settings has the address and ready-to-copy commands for Claude Code and Claude Desktop.",
+     ["The app opens a sign-in page in the browser once; after that Claude can search and ask the documents directly.", "Nine tools are offered, including search, read, ask, web search and memory search. The address here shows my local test copy; the live one is https://docbrain.laveyent.com/mcp."]),
+    ("how", "8. A living map of the system",
+     "The <b>How it works</b> tab draws the architecture. The tour buttons (Ask a question, Add a file, Search the web, Connect an app, Learn from answers) light up the path a request takes, one step at a time, with a short explanation of each step.",
+     ["Here the <b>Ask a question</b> tour has reached the Search engine after the Ask API.", "It is a quick way to see how the chat, the search index, the model router and the memory fit together."]),
+]
+for key, title, ctx, notes in SHOTS:
+    S.append(KeepTogether([Paragraph(title, IT), shot(key, 130 * mm), Spacer(1, 2), Paragraph(ctx, P)] + [Paragraph(n, NT, bulletText="•") for n in notes] + [Spacer(1, 3)]))
 doc.build(S, onFirstPage=lambda c, d: (header(c, d), (c.setFont("Helvetica-Bold", 25), c.setFillColor(colors.white), c.drawString(15 * mm, A4[1] - 18 * mm, "DocBrain"),
                                                       c.setFont("Helvetica", 10.5), c.setFillColor(colors.HexColor("#d9d6ff")), c.drawString(15 * mm, A4[1] - 25.5 * mm, "Chat with your files. Answers with sources, charts and downloads."),
                                                       c.drawString(15 * mm, A4[1] - 31.5 * mm, "Project overview for Hari Krishna Exports, Surat  |  Vatsal Patil"))),
