@@ -76,12 +76,27 @@ def reset_usage():
         _write(_usage_path(), u)
 
 
-def set_prefs(mode: str | None = None, prefer_free_: bool | None = None, budget: int | None = None):
+def memory_on() -> bool:
+    return load().get("memory", True)
+
+
+def tracking_on() -> bool:
+    return load().get("tracking", True)
+
+
+def mcp_on() -> bool:
+    return load().get("mcp_enabled", True)
+
+
+def set_prefs(mode: str | None = None, prefer_free_: bool | None = None, budget: int | None = None, memory: bool | None = None, tracking: bool | None = None, mcp_enabled: bool | None = None):
     with _lock:
         d = load()
         if budget is not None: d["token_budget"] = max(0, int(budget))
         if mode in ("auto", "manual"): d["model_mode"] = mode
         if prefer_free_ is not None: d["prefer_free"] = bool(prefer_free_)
+        if memory is not None: d["memory"] = bool(memory)
+        if tracking is not None: d["tracking"] = bool(tracking)
+        if mcp_enabled is not None: d["mcp_enabled"] = bool(mcp_enabled)
         _save(d)
 
 
@@ -155,4 +170,4 @@ def public() -> dict:
     keys = [{"id": k["id"], "label": k["label"], "hint": "..." + k["key"][-4:], "enabled": k["enabled"],
              "exhausted": u.get(k["id"], {}).get("exhausted_until", 0) > now} for k in all_keys()]
     return {"keys": keys, "has_key": any(k["enabled"] for k in keys), "model": model(),
-            "model_mode": model_mode(), "prefer_free": prefer_free(), "token_budget": token_budget()}
+            "model_mode": model_mode(), "prefer_free": prefer_free(), "token_budget": token_budget(), "memory": memory_on(), "tracking": tracking_on(), "mcp_enabled": mcp_on()}

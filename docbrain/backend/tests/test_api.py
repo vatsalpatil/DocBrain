@@ -814,3 +814,44 @@ def test_web_search_added_when_asked_or_switched_on(client, tmp_path, monkeypatc
 def test_web_fetch_blocks_private_addresses():
     from app import web
     assert not web._public("http://127.0.0.1:8000/api/keys") and not web._public("http://169.254.169.254/latest") and not web._public("file:///etc/passwd")
+
+
+def test_memory_learns_from_answers_and_helps_new_chats(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "co.txt"; p.write_text("Hari Krishna Exports was founded in 1992 by Savji Dholakia in Surat."); up(client, p)
+    add(client, "sk-or-working-0002")
+    long = "Hari Krishna Exports was founded in 1992 by Savji Dholakia and his brothers, based in Surat, Gujarat. [co.txt]"
+    seen = []
+    def fake(*a, **k):
+        seen.append(k.get("json", {}).get("messages"))
+        return _fake_stream({"sk-or-working-0002": [long]})(*a, **k)
+    monkeypatch.setattr(ai.httpx, "stream", fake)
+    _ask(client, "when was Hari Krishna founded")
+    mem = client.get("/api/memory").json()
+    assert len(mem) == 1 and "1992" in mem[0]["fact"] and mem[0]["sources"] == ["co.txt"]
+    # a NEW chat on a related question: the earlier note is offered to the model and the step is shown
+    ev = _ask(client, "who started hari krishna and where")
+    assert any(e.get("type") == "step" and e["title"] == "Checking my memory" for e in ev)
+    assert "chat-memory.md" in str(seen[-1])
+    # memory can be switched off and deleted
+    client.put("/api/settings", json={"memory": False}); assert client.get("/api/settings").json()["memory"] is False
+    assert client.delete(f"/api/memory/{mem[0]['id']}").json() == {"ok": True} and mem[0]["id"] not in [m["id"] for m in client.get("/api/memory").json()]
+    assert client.delete("/api/memory").json() == {"ok": True} and client.get("/api/memory").json() == []
+
+
+def test_activity_tracking_and_mcp_switch(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "co.txt"; p.write_text("Hari Krishna Exports was founded in 1992 by Savji Dholakia in Surat."); up(client, p)
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["Founded in 1992 by Savji Dholakia in Surat, Gujarat, India. [co.txt]"]}))
+    _ask(client, "when was Hari Krishna founded")
+    a = client.get("/api/activity").json()
+    assert a["summary"]["documents"] == 1 and a["summary"]["events"]["ask"]["n"] == 1 and a["summary"]["events"]["upload"]["n"] == 1 and a["summary"]["storage_bytes"] > 0
+    assert a["recent"][0]["kind"] == "ask" and "founded" in a["recent"][0]["detail"]
+    client.put("/api/settings", json={"tracking": False}); _ask(client, "who is the founder of Hari Krishna")
+    assert client.get("/api/activity").json()["summary"]["events"]["ask"]["n"] == 1   # nothing new recorded
+    assert client.delete("/api/activity").json() == {"ok": True} and client.get("/api/activity").json()["recent"] == []
+    info = client.get("/api/mcp/info").json()
+    assert info["enabled"] and "search_documents" in {t["name"] for t in info["tools"]}
+    client.put("/api/settings", json={"mcp_enabled": False})
+    assert client.post("/mcp", json={}).status_code == 403

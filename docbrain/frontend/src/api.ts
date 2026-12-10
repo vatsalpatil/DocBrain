@@ -39,9 +39,9 @@ export function upload(file: File, folderId: number | null = null) {
 }
 
 export type KeyInfo = { id: string; label: string; hint: string; enabled: boolean; exhausted: boolean }
-export type Settings = { keys: KeyInfo[]; has_key: boolean; model: string; model_mode: 'auto' | 'manual'; prefer_free: boolean; token_budget: number }
+export type Settings = { keys: KeyInfo[]; has_key: boolean; model: string; model_mode: 'auto' | 'manual'; prefer_free: boolean; token_budget: number; memory: boolean; tracking: boolean; mcp_enabled: boolean }
 export const getSettings = () => fetch('/api/settings').then(j<Settings>)
-export const saveSettings = (body: { model?: string; model_mode?: 'auto' | 'manual'; prefer_free?: boolean; token_budget?: number }) =>
+export const saveSettings = (body: { model?: string; model_mode?: 'auto' | 'manual'; prefer_free?: boolean; token_budget?: number; memory?: boolean; tracking?: boolean; mcp_enabled?: boolean }) =>
   fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(j<Settings>)
 export const addKey = (key: string, label: string) =>
   fetch('/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, label }) }).then(j<Settings>)
@@ -132,3 +132,16 @@ export type Scope = { folders: number[]; docs: number[] }
 
 /** Starts loading the speech model on the server so the first dictation chunk is fast. */
 export const warmupSTT = () => fetch('/api/transcribe/warmup', { method: 'POST' }).catch(() => {})
+
+export type MemoryNote = { id: number; topic: string; fact: string; sources: string[]; origin: string; created: number; used: number }
+export const getMemory = () => fetch('/api/memory').then(j<MemoryNote[]>)
+export const deleteMemory = (id?: number) => fetch(id ? `/api/memory/${id}` : '/api/memory', { method: 'DELETE' }).then(j<{ ok: boolean }>)
+export type McpInfo = { enabled: boolean; path: string; password_required: boolean; tools: { name: string; description: string }[] }
+export const getMcpInfo = () => fetch('/api/mcp/info').then(j<McpInfo>)
+export type Activity = {
+  tracking: boolean
+  summary: { documents: number; folders: number; chunks: number; characters: number; memory_notes: number; storage_bytes: number; events: Record<string, { n: number; tokens: number; today: number }> }
+  recent: { ts: number; kind: string; detail: string; tokens: number; ms: number }[]
+}
+export const getActivity = () => fetch('/api/activity').then(j<Activity>)
+export const clearActivity = () => fetch('/api/activity', { method: 'DELETE' }).then(j<{ ok: boolean }>)

@@ -16,6 +16,9 @@ def conn():
     CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER);
     CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(text, doc_id UNINDEXED, tokenize='porter unicode61');
     CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vocab USING fts5vocab(chunks, 'row');
+    CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY, topic TEXT, fact TEXT, sources TEXT, origin TEXT, created REAL, used INT DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts REAL, kind TEXT, detail TEXT, tokens INT DEFAULT 0, ms INT DEFAULT 0);
+    CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(text, mem_id UNINDEXED, tokenize='porter unicode61');
     """)
     if "folder_id" not in {r["name"] for r in c.execute("PRAGMA table_info(docs)")}:  # databases from before folders
         c.execute("ALTER TABLE docs ADD COLUMN folder_id INTEGER")
@@ -226,3 +229,94 @@ def recent_images(limit=3, doc_ids: list[int] | None = None):
     with conn() as c:
         rows = c.execute("SELECT id,name,kind FROM docs WHERE kind IN ('jpg','jpeg','png') ORDER BY added DESC").fetchall()
     return [dict(r) for r in rows if doc_ids is None or r["id"] in doc_ids][:limit]
+
+
+# ---------------- memory: what DocBrain has learned from earlier answers ----------------
+def _norm_topic(q: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", q.lower()))[:200]
+
+
+def mem_add(question: str, fact: str, sources: list[str], origin: str) -> int:
+    """Remember a finished answer (one note per topic: asking the same thing again refreshes the note)."""
+    import json, time
+    topic = _norm_topic(question)
+    with conn() as c:
+        old = c.execute("SELECT id FROM memory WHERE topic=?", (topic,)).fetchone()
+        if old:
+            c.execute("UPDATE memory SET fact=?, sources=?, origin=?, created=? WHERE id=?", (fact, json.dumps(sources), origin, time.time(), old["id"]))
+            c.execute("DELETE FROM memory_fts WHERE mem_id=?", (old["id"],))
+            mid = old["id"]
+        else:
+            mid = c.execute("INSERT INTO memory(topic,fact,sources,origin,created) VALUES(?,?,?,?,?)", (topic, fact, json.dumps(sources), origin, time.time())).lastrowid
+        c.execute("INSERT INTO memory_fts(text, mem_id) VALUES(?,?)", (f"{question}\n{fact}", mid))
+        extra = c.execute("SELECT id FROM memory ORDER BY created DESC LIMIT -1 OFFSET 500").fetchall()  # keep the newest 500
+        for r in extra:
+            c.execute("DELETE FROM memory WHERE id=?", (r["id"],)); c.execute("DELETE FROM memory_fts WHERE mem_id=?", (r["id"],))
+    return mid
+
+
+def mem_search(q: str, limit: int = 2) -> list[dict]:
+    terms_list, _ = understand(q)
+    words = [w for w in dict.fromkeys(terms_list) if w]
+    if not words:
+        return []
+    with conn() as c:
+        rows = c.execute("SELECT m.id, m.topic, m.fact, m.sources, m.origin, m.created FROM memory_fts f JOIN memory m ON m.id=f.mem_id "
+                         "WHERE memory_fts MATCH ? ORDER BY rank LIMIT ?", (" OR ".join(f'"{w}"' for w in words), limit)).fetchall()
+        for r in rows:
+            c.execute("UPDATE memory SET used=used+1 WHERE id=?", (r["id"],))
+    return [dict(r) for r in rows]
+
+
+def mem_list() -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT id, topic, fact, sources, origin, created, used FROM memory ORDER BY created DESC")]
+
+
+def mem_delete(mid: int | None = None):
+    with conn() as c:
+        if mid is None:
+            c.execute("DELETE FROM memory"); c.execute("DELETE FROM memory_fts")
+        else:
+            c.execute("DELETE FROM memory WHERE id=?", (mid,)); c.execute("DELETE FROM memory_fts WHERE mem_id=?", (mid,))
+
+
+# ---------------- activity tracking (local only; can be switched off and cleared) ----------------
+def ev_add(kind: str, detail: str = "", tokens: int = 0, ms: int = 0):
+    import time
+    with conn() as c:
+        c.execute("INSERT INTO events(ts,kind,detail,tokens,ms) VALUES(?,?,?,?,?)", (time.time(), kind, detail[:160], int(tokens or 0), int(ms or 0)))
+        c.execute("DELETE FROM events WHERE id NOT IN (SELECT id FROM events ORDER BY id DESC LIMIT 2000)")
+
+
+def ev_recent(limit: int = 40) -> list[dict]:
+    with conn() as c:
+        return [dict(r) for r in c.execute("SELECT ts, kind, detail, tokens, ms FROM events ORDER BY id DESC LIMIT ?", (limit,))]
+
+
+def ev_clear():
+    with conn() as c:
+        c.execute("DELETE FROM events")
+
+
+def _dir_size(path: str) -> int:
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try: total += os.path.getsize(os.path.join(root, f))
+            except OSError: pass
+    return total
+
+
+def ev_summary() -> dict:
+    """What is stored and how the app has been used."""
+    import time
+    day = time.time() - 86400
+    with conn() as c:
+        by = {r["kind"]: dict(n=r["n"], tokens=r["t"], today=r["d"]) for r in c.execute(
+            "SELECT kind, COUNT(*) n, COALESCE(SUM(tokens),0) t, SUM(ts > ?) d FROM events GROUP BY kind", (day,))}
+        one = lambda q: c.execute(q).fetchone()[0]
+        out = {"documents": one("SELECT COUNT(*) FROM docs"), "folders": one("SELECT COUNT(*) FROM folders"), "chunks": one("SELECT COUNT(*) FROM chunks"),
+               "characters": one("SELECT COALESCE(SUM(chars),0) FROM docs"), "memory_notes": one("SELECT COUNT(*) FROM memory"), "events": by}
+    out["storage_bytes"] = (os.path.getsize(DB) if os.path.exists(DB) else 0) + _dir_size(upload_dir())
+    return out

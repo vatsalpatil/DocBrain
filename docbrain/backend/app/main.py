@@ -34,6 +34,8 @@ async def require_password(request: Request, call_next):
     """Optional sign-in for a public server: set DOCBRAIN_PASSWORD and the browser asks for it (any username). Unset = open (local use)."""
     if request.scope["path"] == "/mcp":
         request.scope["path"] = "/mcp/"  # one canonical path for MCP clients, no redirect
+    if request.scope["path"].startswith("/mcp") and not settings.mcp_on():
+        return Response("The MCP endpoint is switched off in DocBrain settings.", status_code=403)
     pw = os.getenv("DOCBRAIN_PASSWORD")
     if pw:
         import base64
@@ -56,6 +58,8 @@ def ingest(path: str, name: str, folder_id: int | None = None) -> dict:
     if not text.strip():
         raise parsers.UnsupportedFile("No readable text found in file")
     did = store.add_doc(name, kind, text, folder_id)
+    if settings.tracking_on():
+        store.ev_add("upload", name)
     os.makedirs(store.upload_dir(), exist_ok=True)  # keep the original: viewer, download, vision models
     shutil.copyfile(path, store.original_path(did, kind))
     return {"id": did, "name": name, "chars": len(text), "folder_id": folder_id}
@@ -236,6 +240,9 @@ class SettingsIn(BaseModel):
     model_mode: str | None = None
     prefer_free: bool | None = None
     token_budget: int | None = Field(None, ge=0, le=10**12)
+    memory: bool | None = None
+    tracking: bool | None = None
+    mcp_enabled: bool | None = None
 
 
 @app.get("/api/settings")
@@ -247,8 +254,58 @@ def get_settings():
 def put_settings(body: SettingsIn):
     if body.model and body.model.strip():
         settings.set_model(body.model.strip())
-    settings.set_prefs(body.model_mode, body.prefer_free, body.token_budget)
+    settings.set_prefs(body.model_mode, body.prefer_free, body.token_budget, body.memory, body.tracking, body.mcp_enabled)
     return settings.public()
+
+
+@app.get("/api/mcp/info")
+def mcp_info():
+    tools = [{"name": t.name, "description": (t.description or "").split("\n")[0]} for t in mcp_tools.mcp._tool_manager.list_tools()]
+    return {"enabled": settings.mcp_on(), "path": "/mcp", "password_required": bool(os.getenv("DOCBRAIN_PASSWORD")), "tools": tools}
+
+
+@app.get("/api/activity")
+def activity():
+    return {"tracking": settings.tracking_on(), "summary": store.ev_summary(), "recent": store.ev_recent(40)}
+
+
+@app.delete("/api/activity")
+def activity_clear():
+    store.ev_clear()
+    return {"ok": True}
+
+
+@app.get("/api/memory")
+def memory_list():
+    import json
+    return [{**m, "sources": json.loads(m["sources"] or "[]")} for m in store.mem_list()]
+
+
+@app.delete("/api/memory/{mid}")
+def memory_delete(mid: int):
+    store.mem_delete(mid)
+    return {"ok": True}
+
+
+@app.delete("/api/memory")
+def memory_clear():
+    store.mem_delete(None)
+    return {"ok": True}
+
+
+def _remember(question: str, answer: str, cited: list[str], web_names: list[str]):
+    """After a grounded answer, keep a compact note so later chats can build on it."""
+    if not settings.memory_on() or len(answer) < 80 or "couldn't find anything" in answer:
+        return
+    srcs = [n for n in dict.fromkeys(cited + web_names) if n != MEMORY_NAME]
+    if not srcs:
+        return  # general chat / greetings: nothing worth remembering
+    note = re.sub(r"```(?:kpi|chart|mermaid|file:[^\n]*)\n.*?```", "", answer, flags=re.S)
+    note = re.sub(r"\n{3,}", "\n\n", note).strip()[:900]
+    store.mem_add(question[:300], note, srcs, "web" if web_names else "documents")
+
+
+MEMORY_NAME = "chat-memory.md"
 
 
 @app.post("/api/keys")
@@ -364,14 +421,27 @@ def ask_stream(body: Ask):
     hits = store.search(query, 4, scope) or (store.sample(scope, 4) if scope else [])  # explicit choice of files = use them even without a word match
     fixes = store.understand(query)[1]
     asked = body.question + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
+    mem_hits: list[dict] = []
+    if scope is None and settings.memory_on():  # earlier answers help with related questions, but not when the user limited the files
+        import datetime
+        me = store._norm_topic(query)
+        for m in store.mem_search(query, 3):
+            if m["topic"] != me:
+                day = datetime.date.fromtimestamp(m["created"]).isoformat()
+                mem_hits.append({"doc_id": None, "name": MEMORY_NAME, "kind": "memory", "snippet": m["fact"][:160],
+                                 "text": f"(DocBrain's note from {day}, learned from {m['origin']}; may be outdated)\nQ: {m['topic']}\n{m['fact']}"})
+        mem_hits = mem_hits[:2]
+        hits = hits[:4] + mem_hits
     use_web = body.web or web.wants_web(body.question)
     web_hits: list[dict] = []
     if use_web:
         web_hits = web.as_hits(web.search(web.clean_query(query)))
-        hits = hits[:3] + web_hits  # a few document excerpts first, then what the web says
+        hits = [h for h in hits if h["kind"] != "memory"][:3] + mem_hits + web_hits  # a few document excerpts first, then memory, then what the web says
     images = _images_for(query, hits, scope)
 
     def gen():
+        import time as _t
+        t_start = _t.time()
         ev = lambda o: f"data: {json.dumps(o)}\n\n"
         yield ev({"type": "sources", "sources": sorted({h["name"] for h in hits})})
         step = lambda title, detail="": ev({"type": "step", "title": title, "detail": detail})
@@ -381,6 +451,8 @@ def ask_stream(body: Ask):
         yield step("Searching your documents", f"{n_docs} file{'s' if n_docs != 1 else ''}" + (" (all documents)" if scope is None else " in the scope you chose"))
         if not hits:
             yield step("No matching passages", "Nothing in your files matches, so I will answer as a general assistant")
+        if mem_hits:
+            yield step("Checking my memory", f"{len(mem_hits)} earlier note{'s' if len(mem_hits) > 1 else ''} on related questions")
         if use_web:
             yield step("Searching the web", (f"{len(web_hits)} result{'s' if len(web_hits) != 1 else ''}: " + ", ".join(dict.fromkeys(h["name"] for h in web_hits))) if web_hits else "No web results came back; using your documents only")
         if hits:
@@ -396,6 +468,10 @@ def ask_stream(body: Ask):
                 text += piece
                 yield ev({"type": "token", "text": piece})
             cited = sorted({h["name"] for h in hits if h["name"] in text})
+            if settings.tracking_on():
+                store.ev_add("ask", body.question, meta.get("tokens") or 0, int((_t.time() - t_start) * 1000))
+                if web_hits: store.ev_add("web", web.clean_query(query))
+            _remember(query, text, [c for c in cited if c != MEMORY_NAME], [h["name"] for h in web_hits if h["name"] in text])
             yield ev({"type": "done", "cited": cited, "model": meta.get("model"), "reason": meta.get("reason"), "key": meta.get("key"),
                       "tokens": meta.get("tokens"), "switched": meta.get("switched", 0), "skipped": meta.get("skipped", 0),
                       "images": len(images), "web": [{"name": h["name"], "url": h["url"], "title": h["title"]} for h in web_hits if h["name"] in text]})

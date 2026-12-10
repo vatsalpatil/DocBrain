@@ -1,7 +1,10 @@
-import { Check, Copy, Cpu, Eye, EyeOff, Gauge, KeyRound, Palette, Trash2 } from 'lucide-react'
+import { Activity as ActivityIcon, Brain, Check, Copy, Cpu, Eye, EyeOff, Gauge, KeyRound, Palette, Plug, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { addKey, getSettings, listModels, patchKey, removeKey, revealKey, saveSettings, type ModelInfo, type Settings } from '@/api'
+import { ActivitySection } from '@/components/ActivitySection'
 import { AppearanceSection } from '@/components/AppearanceSection'
+import { McpSection } from '@/components/McpSection'
+import { MemorySection } from '@/components/MemorySection'
 import { UsagePanel } from '@/components/UsagePanel'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -24,12 +27,15 @@ function KeyReveal({ id, hint }: { id: string; hint: string }) {
   )
 }
 
-type Sec = 'keys' | 'appearance' | 'usage' | 'model'
+type Sec = 'keys' | 'appearance' | 'usage' | 'model' | 'memory' | 'mcp' | 'activity'
 const SECTIONS: { id: Sec; label: string; hint: string; icon: typeof KeyRound }[] = [
   { id: 'keys', label: 'API keys', hint: 'OpenRouter tokens and failover', icon: KeyRound },
   { id: 'appearance', label: 'Appearance', hint: 'Themes, fonts, text size', icon: Palette },
   { id: 'usage', label: 'Usage', hint: 'Used vs remaining tokens', icon: Gauge },
   { id: 'model', label: 'Models', hint: 'Auto routing and model choice', icon: Cpu },
+  { id: 'memory', label: 'Memory', hint: 'What DocBrain has learned', icon: Brain },
+  { id: 'mcp', label: 'MCP', hint: 'Connect other AI apps', icon: Plug },
+  { id: 'activity', label: 'Data & activity', hint: 'Storage, usage tracking', icon: ActivityIcon },
 ]
 
 export function SettingsPage() {
@@ -107,6 +113,24 @@ export function SettingsPage() {
           <div className="glass space-y-4 rounded-2xl border border-border p-5">
             <div><h2 className="text-lg font-semibold">Appearance</h2><p className="text-sm text-muted-foreground">Pick a theme, a font and a text size. Changes apply instantly and are remembered in this browser.</p></div>
             <AppearanceSection />
+          </div>
+        )}
+        {sec === 'memory' && (
+          <div className="glass space-y-4 rounded-2xl border border-border p-5">
+            <div><h2 className="text-lg font-semibold">Memory</h2><p className="text-sm text-muted-foreground">DocBrain keeps its own notes from answers so related questions get better over time.</p></div>
+            <MemorySection settings={s} onSettings={setS} />
+          </div>
+        )}
+        {sec === 'mcp' && (
+          <div className="glass space-y-4 rounded-2xl border border-border p-5">
+            <div><h2 className="text-lg font-semibold">MCP</h2><p className="text-sm text-muted-foreground">Model Context Protocol: let Claude Code, Claude Desktop or any MCP app use your documents.</p></div>
+            <McpSection settings={s} onSettings={setS} />
+          </div>
+        )}
+        {sec === 'activity' && (
+          <div className="glass space-y-4 rounded-2xl border border-border p-5">
+            <div><h2 className="text-lg font-semibold">Data & activity</h2><p className="text-sm text-muted-foreground">What is stored here and how it has been used.</p></div>
+            <ActivitySection settings={s} onSettings={setS} />
           </div>
         )}
         {sec === 'usage' && (
