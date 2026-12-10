@@ -7,6 +7,16 @@ from . import settings
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 
+FORMAT_RULES = (
+    "Answer using only the provided document excerpts and cite file names. If they do not contain the answer, say so. "
+    "Format answers as clean markdown: headings, bullet lists, and GitHub tables for any comparison or tabular data. "
+    "When a process, workflow, hierarchy or relationship is asked for (or clearly helps), include a diagram as a fenced "
+    "```mermaid block (flowchart TD, sequenceDiagram, etc.; ALWAYS wrap every node label in double quotes, e.g. A[\"printf(x)\"] --> B{\"x > 0?\"}; keep diagrams under 15 nodes). "
+    "When the user asks for a file, report, export or download, put the full file content in a fenced block whose info "
+    "string is file:<filename.ext> (ext one of md, txt, csv, json, html), e.g. ```file:report.md. "
+    "Never invent data that is not in the excerpts."
+)
+
 
 def summarize(text: str):
     """AI summary of one document, or None when no key is configured."""
@@ -56,3 +66,39 @@ def describe_error(e: Exception) -> str:
             return "OpenRouter rate limit reached - try again shortly or pick another model."
         return f"OpenRouter error {code} - the chosen model may be unavailable."
     return f"Could not reach OpenRouter: {e}"
+
+
+def stream_answer(question: str, hits: list[dict], history: list[dict] | None = None):
+    """Yield answer text pieces as they arrive (OpenRouter SSE), or the offline fallback in small chunks."""
+    import json as _json
+
+    if not hits:
+        yield "No matching content found in your documents."
+        return
+    if not settings.api_key():
+        text = ("No OpenRouter key set - open Settings to add one. Best matches:\n\n"
+                + "\n\n".join(f'**{h["name"]}**: {h["snippet"]}' for h in hits))
+        for i in range(0, len(text), 12):
+            yield text[i:i + 12]
+        return
+    ctx = "\n\n".join(f'[{h["name"]}]\n{h["text"]}' for h in hits)
+    msgs = [{"role": "system", "content": FORMAT_RULES}]
+    msgs += [m for m in (history or [])[-6:] if m.get("role") in ("user", "assistant")]
+    msgs.append({"role": "user", "content": f"Excerpts:\n{ctx}\n\nQuestion: {question}"})
+    with httpx.stream("POST", URL, timeout=120, headers={"Authorization": f"Bearer {settings.api_key()}"},
+                      json={"model": settings.model(), "stream": True, "messages": msgs}) as r:
+        if r.status_code >= 400:
+            r.read()
+            r.raise_for_status()
+        for line in r.iter_lines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            try:
+                delta = _json.loads(data)["choices"][0]["delta"].get("content")
+            except (ValueError, KeyError, IndexError):
+                continue
+            if delta:
+                yield delta

@@ -22,8 +22,8 @@ export function Sidebar({ docs, selected, onSelect, onChange }: Props) {
   }
 
   return (
-    <aside className="flex w-72 shrink-0 flex-col gap-3 border-r border-border bg-card p-4">
-      <h1 className="text-lg font-semibold">DocBrain</h1>
+    <aside className="glass flex w-72 shrink-0 flex-col gap-3 border-r border-border p-4">
+      <h1 className="text-lg font-semibold"><span className="gradient-text">DocBrain</span></h1>
       <div
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => { e.preventDefault(); handle(e.dataTransfer.files) }}
@@ -34,7 +34,7 @@ export function Sidebar({ docs, selected, onSelect, onChange }: Props) {
         <input ref={input} type="file" multiple accept={ACCEPT} hidden onChange={(e) => e.target.files && handle(e.target.files)} />
         <Button size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>{busy ? 'Reading…' : 'Choose files'}</Button>
       </div>
-      {errors.map((e) => <p key={e} role="alert" className="text-xs text-red-600">{e}</p>)}
+      {errors.map((e) => <p key={e} role="alert" className="text-xs text-red-400">{e}</p>)}
       <ul className="flex-1 space-y-1 overflow-auto">
         {docs.map((d) => (
           <li key={d.id} className={cn('group flex items-center gap-2 rounded-md px-2 py-1.5 text-sm', selected === d.id ? 'bg-muted' : 'hover:bg-muted')}>

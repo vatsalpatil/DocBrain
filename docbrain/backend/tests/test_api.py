@@ -143,3 +143,95 @@ def test_bad_token_does_not_break_insights_or_ask(client, tmp_path, monkeypatch)
     assert r.status_code == 200 and "rejected the token" in r.json()["ai_error"]
     a = client.post("/api/ask", json={"question": "lapis"})
     assert a.status_code == 502 and "rejected the token" in a.json()["detail"]
+
+
+def _events(resp):
+    import json
+    return [json.loads(l[6:]) for l in resp.text.splitlines() if l.startswith("data: ")]
+
+
+def test_stream_offline_fallback(client, tmp_path):
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,zircon\n"); up(client, p)
+    ev = _events(client.post("/api/ask/stream", json={"question": "lapis"}))
+    assert ev[0] == {"type": "sources", "sources": ["n.csv"]} and ev[-1]["type"] == "done"
+    assert sum(e["type"] == "token" for e in ev) > 1 and "lapis" in "".join(e.get("text", "") for e in ev)
+
+
+def test_stream_openrouter_tokens(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,zircon\n"); up(client, p)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    class R:
+        status_code = 200
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def iter_lines(self):
+            for t in ["It ", "is ", "lapis."]:
+                yield 'data: {"choices":[{"delta":{"content":"%s"}}]}' % t
+            yield ": keepalive"
+            yield "data: [DONE]"
+    monkeypatch.setattr(ai.httpx, "stream", lambda *a, **k: R())
+    ev = _events(client.post("/api/ask/stream", json={"question": "lapis", "history": [{"role": "user", "content": "hi"}]}))
+    assert "".join(e.get("text", "") for e in ev) == "It is lapis." and ev[-1]["type"] == "done"
+
+
+def test_stream_error_event(client, tmp_path, monkeypatch):
+    import httpx
+    from app import ai
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,zircon\n"); up(client, p)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
+    def boom(*a, **k): raise httpx.ConnectError("offline")
+    monkeypatch.setattr(ai.httpx, "stream", boom)
+    ev = _events(client.post("/api/ask/stream", json={"question": "lapis"}))
+    assert ev[-1]["type"] == "error" and "Could not reach" in ev[-1]["message"]
+
+
+MD = "# Report\n\nIntro **bold** text.\n\n- one\n- two\n\n| Item | Qty |\n|---|---|\n| ring | 2 |\n| chain | 4 |\n"
+
+
+@pytest.mark.parametrize("fmt", ["docx", "xlsx", "pdf", "csv", "md", "txt", "html"])
+def test_export_formats(client, fmt):
+    r = client.post("/api/export", json={"format": fmt, "content": MD, "filename": "my report!"})
+    assert r.status_code == 200 and len(r.content) > 20
+    assert f'filename="my report.{fmt}"' in r.headers["content-disposition"]
+
+
+def test_export_roundtrip_content(client, tmp_path):
+    import io, openpyxl, docx
+    x = openpyxl.load_workbook(io.BytesIO(client.post("/api/export", json={"format": "xlsx", "content": MD}).content))
+    assert [[c.value for c in r] for r in x["Table 1"].iter_rows()] == [["Item", "Qty"], ["ring", 2], ["chain", 4]]
+    d = docx.Document(io.BytesIO(client.post("/api/export", json={"format": "docx", "content": MD}).content))
+    assert d.tables[0].cell(1, 0).text == "ring" and any(p.text == "Report" for p in d.paragraphs)
+    assert b"ring,2" in client.post("/api/export", json={"format": "csv", "content": MD}).content
+    assert client.post("/api/export", json={"format": "exe", "content": MD}).status_code == 400
+
+
+def test_transcribe_endpoint_mocked(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(main.parsers, "_media", lambda p: " hello world ")
+    r = client.post("/api/transcribe", files={"file": ("rec.webm", b"data")})
+    assert r.json() == {"text": "hello world"}
+    monkeypatch.setattr(main, "MAX_MB", 0)
+    assert client.post("/api/transcribe", files={"file": ("rec.webm", b"data")}).status_code == 413
+
+
+def test_transcribe_real_webm(tmp_path):
+    """Real browser-style webm recording -> Whisper. Subprocess because ctranslate2 segfaults in pytest on Windows."""
+    pytest.importorskip("faster_whisper")
+    import shutil, subprocess, sys
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg missing")
+    code = """
+import subprocess, pyttsx3
+e = pyttsx3.init(); e.save_to_file('Remind me to call the supplier tomorrow.', 'v.wav'); e.runAndWait()
+subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', 'v.wav', '-c:a', 'libopus', 'rec.webm'], check=True)
+from fastapi.testclient import TestClient
+from app import main
+r = TestClient(main.app).post('/api/transcribe', files={'file': ('rec.webm', open('rec.webm', 'rb'))})
+assert r.status_code == 200, r.text
+assert 'supplier' in r.json()['text'].lower(), r.json()
+print('WEBM_OK')
+"""
+    import os
+    out = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=300,
+                         env={**os.environ, "DOCBRAIN_DB": str(tmp_path / "a.db"), "PYTHONPATH": os.getcwd()})
+    assert "WEBM_OK" in out.stdout, out.stderr[-600:]

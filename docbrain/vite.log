@@ -17,3 +17,104 @@ Set `VITE_CONFIG_NATIVE_IGNORE_WARNING=true` to suppress this warning.[39m
 [2m10:23:23 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/SettingsDialog.tsx[22m
 [2m10:23:44 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/SettingsDialog.tsx[22m
 [2m10:24:21 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/SettingsDialog.tsx[22m
+[2m10:24:46 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/App.tsx, /src/components/Chat.tsx, /src/components/Sidebar.tsx, /src/components/Dashboard.tsx, /src/components/SettingsDialog.tsx[22m
+[2m10:24:46 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/Dashboard.tsx[22m
+[2m10:29:00 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m10:29:00 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m10:29:00 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/App.tsx, /src/components/Chat.tsx, /src/components/Sidebar.tsx, /src/components/Dashboard.tsx, /src/components/SettingsDialog.tsx[22m
+[2m10:29:00 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/Chat.tsx[22m
+[2m10:29:00 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/Dashboard.tsx[22m
+[2m10:29:00 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css[22m
+[2m10:29:00 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/Sidebar.tsx[22m
+[2m10:29:00 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/SettingsDialog.tsx[22m
+[2m10:29:00 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/Sidebar.tsx[22m
+[2m10:29:01 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mdependencies optimized: [33mreact-markdown, remark-gfm[32m[39m
+[2m10:29:01 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32moptimized dependencies changed. reloading[39m
+[2m10:29:02 pm[22m [31m[1m[vite][22m[39m [31m[2m(client)[22m[39m [2m[console.error] [22mInvalid hook call. Hooks can only be called inside of the body of a function component. This could happen for one of the following reasons:
+1. You might have mismatching versions of React and the renderer (such as React DOM)
+2. You might be breaking the Rules of Hooks
+3. You might have more than one copy of React in the same app
+See https://react.dev/link/invalid-hook-call for tips about how to debug and fix this problem.
+[2m10:29:02 pm[22m [31m[1m[vite][22m[39m [31m[2m(client)[22m[39m [2m[console.error] [22mInvalid hook call. Hooks can only be called inside of the body of a function component. This could happen for one of the following reasons:
+1. You might have mismatching versions of React and the renderer (such as React DOM)
+2. You might be breaking the Rules of Hooks
+3. You might have more than one copy of React in the same app
+See https://react.dev/link/invalid-hook-call for tips about how to debug and fix this problem.
+[2m10:29:02 pm[22m [31m[1m[vite][22m[39m [31m[2m(client)[22m[39m [2m[console.error] [22mInvalid hook call. Hooks can only be called inside of the body of a function component. This could happen for one of the following reasons:
+1. You might have mismatching versions of React and the renderer (such as React DOM)
+2. You might be breaking the Rules of Hooks
+3. You might have more than one copy of React in the same app
+See https://react.dev/link/invalid-hook-call for tips about how to debug and fix this problem.
+[2m10:29:02 pm[22m [31m[1m[vite][22m[39m [31m[2m(client)[22m[39m [2m[console.error] [22mInvalid hook call. Hooks can only be called inside of the body of a function component. This could happen for one of the following reasons:
+1. You might have mismatching versions of React and the renderer (such as React DOM)
+2. You might be breaking the Rules of Hooks
+3. You might have more than one copy of React in the same app
+See https://react.dev/link/invalid-hook-call for tips about how to debug and fix this problem.
+[2m10:29:02 pm[22m [31m[1m[vite][22m[39m [31m[2m(client)[22m[39m [31m[Unhandled error] [1mTypeError[22m: Cannot read properties of null (reading 'useState')
+[39m > exports.useState node_modules/react/cjs/react.development.js:1309:33
+ > App src/App.tsx:11:26
+    9  |  
+    10 |  export default function App() {
+    11 |    const [docs, setDocs] = useState<Doc[]>([])
+       |                            ^
+    12 |    const [selected, setSelected] = useState<number | null>(null)
+    13 |    const [showSettings, setShowSettings] = useState(false)
+ > Object.react_stack_bottom_frame node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:14132:12
+ > renderWithHooks node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:4397:19
+ > updateFunctionComponent node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:5768:16
+ > beginWork node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:6384:20
+ > runWithFiberInDEV node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:941:66
+ > performUnitOfWork node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:9141:92
+ > workLoopSync node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:9037:37
+ > renderRootSync node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:9021:6
+
+[2m10:29:02 pm[22m [33m[1m[vite][22m[39m [33m[2m(client)[22m[39m [2m[console.warn] [22mAn error occurred in the <App> component.
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries.
+
+[2m10:29:02 pm[22m [31m[1m[vite][22m[39m [31m[2m(client)[22m[39m [31m[Unhandled error] [1mTypeError[22m: Cannot read properties of null (reading 'useState')
+[39m > exports.useState node_modules/react/cjs/react.development.js:1309:33
+ > App src/App.tsx:11:26
+    9  |  
+    10 |  export default function App() {
+    11 |    const [docs, setDocs] = useState<Doc[]>([])
+       |                            ^
+    12 |    const [selected, setSelected] = useState<number | null>(null)
+    13 |    const [showSettings, setShowSettings] = useState(false)
+ > Object.react_stack_bottom_frame node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:14132:12
+ > renderWithHooks node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:4397:19
+ > updateFunctionComponent node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:5768:16
+ > beginWork node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:6384:20
+ > runWithFiberInDEV node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:941:66
+ > performUnitOfWork node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:9141:92
+ > workLoopSync node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:9037:37
+ > renderRootSync node_modules/.vite/deps/react-dom_client.js?v=c27ccb67:9021:6
+
+[2m10:29:02 pm[22m [33m[1m[vite][22m[39m [33m[2m(client)[22m[39m [2m[console.warn] [22mAn error occurred in the <App> component.
+
+Consider adding an error boundary to your tree to customize error handling behavior.
+Visit https://react.dev/link/error-boundaries to learn more about error boundaries.
+
+[2m10:30:14 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css[22m
+[2m10:30:15 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/App.tsx, /src/components/Chat.tsx, /src/components/Sidebar.tsx, /src/components/Dashboard.tsx, /src/components/SettingsDialog.tsx[22m
+[2m10:30:15 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/Chat.tsx[22m
+[2m10:30:16 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [optimizer] bundling dependencies...
+[2m10:30:16 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mdependency optimized: [33mmermaid[32m[39m
+[2m10:30:16 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32moptimized dependencies changed. reloading[39m
+[2m10:30:22 pm[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/documents/2/insights[39m
+Error: read ECONNRESET
+    at TCP.onStreamRead (node:internal/stream_base_commons:216:20)
+[2m10:30:22 pm[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/documents/2/insights[39m
+Error: read ECONNRESET
+    at TCP.onStreamRead (node:internal/stream_base_commons:216:20)
+[2m10:32:12 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/Rich.tsx[22m
+[2m10:32:36 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/App.tsx, /src/components/Chat.tsx, /src/components/Sidebar.tsx, /src/components/Dashboard.tsx, /src/components/SettingsDialog.tsx, /src/components/Rich.tsx[22m
+[2m10:32:36 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/index.css, /src/components/Chat.tsx[22m
+[2m10:32:36 pm[22m [36m[1m[vite][22m[39m [90m[2m(client)[22m[39m [32mhmr update [39m[2m/src/App.tsx, /src/index.css[22m
+[2m10:32:47 pm[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/documents/2/insights[39m
+Error: read ECONNRESET
+    at TCP.onStreamRead (node:internal/stream_base_commons:216:20)
+[2m10:32:47 pm[22m [31m[1m[vite][22m[39m [31mhttp proxy error: /api/documents/2/insights[39m
+Error: read ECONNRESET
+    at TCP.onStreamRead (node:internal/stream_base_commons:216:20)

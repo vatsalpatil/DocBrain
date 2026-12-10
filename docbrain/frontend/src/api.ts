@@ -34,3 +34,55 @@ export const saveSettings = (s: { openrouter_key?: string; model?: string }) =>
 
 export type ModelInfo = { id: string; name: string; free: boolean; context: number | null }
 export const listModels = () => fetch('/api/models').then(j<ModelInfo[]>)
+
+
+export type StreamEvent =
+  | { type: 'sources'; sources: string[] }
+  | { type: 'token'; text: string }
+  | { type: 'done'; model: string | null }
+  | { type: 'error'; message: string }
+
+/** Streams an answer; calls onEvent for every server-sent event. Abort with the signal. */
+export async function askStream(
+  question: string,
+  history: { role: string; content: string }[],
+  onEvent: (e: StreamEvent) => void,
+  signal?: AbortSignal,
+) {
+  const r = await fetch('/api/ask/stream', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, history }),
+  })
+  if (!r.ok || !r.body) throw new Error(`Request failed (${r.status})`)
+  const reader = r.body.getReader()
+  const dec = new TextDecoder()
+  let buf = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buf += dec.decode(value, { stream: true })
+    const parts = buf.split('\n\n')
+    buf = parts.pop() ?? ''
+    for (const p of parts) if (p.startsWith('data: ')) onEvent(JSON.parse(p.slice(6)))
+  }
+}
+
+export async function downloadExport(format: string, content: string, filename: string) {
+  const r = await fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ format, content, filename }) })
+  if (!r.ok) throw new Error(`Export failed (${r.status})`)
+  saveBlob(await r.blob(), `${filename}.${format}`)
+}
+
+export function saveBlob(blob: Blob, name: string) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  a.download = name
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}
+
+export const transcribe = async (blob: Blob) => {
+  const f = new FormData()
+  f.append('file', blob, `rec.${blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm'}`)
+  return fetch('/api/transcribe', { method: 'POST', body: f }).then(j<{ text: string }>)
+}

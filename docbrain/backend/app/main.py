@@ -3,9 +3,10 @@ import tempfile
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import ai, insights, parsers, settings, store
+from . import ai, export, insights, parsers, settings, store
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -60,6 +61,7 @@ def search(q: str, limit: int = 5):
 
 class Ask(BaseModel):
     question: str
+    history: list[dict] = []
 
 
 @app.post("/api/ask")
@@ -107,3 +109,55 @@ def models():
         return ai.list_models()
     except Exception as e:
         raise HTTPException(502, f"Could not load models from OpenRouter: {e}")
+
+
+@app.post("/api/ask/stream")
+def ask_stream(body: Ask):
+    """Server-sent events: one `sources` event, many `token` events, then `done` (or `error`)."""
+    import json
+
+    hits = store.search(body.question, 5)
+
+    def gen():
+        ev = lambda o: f"data: {json.dumps(o)}\n\n"
+        yield ev({"type": "sources", "sources": sorted({h["name"] for h in hits})})
+        try:
+            for piece in ai.stream_answer(body.question, hits, body.history):
+                yield ev({"type": "token", "text": piece})
+            yield ev({"type": "done", "model": settings.model() if settings.api_key() else None})
+        except Exception as e:
+            yield ev({"type": "error", "message": ai.describe_error(e)})
+
+    return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+class ExportIn(BaseModel):
+    format: str
+    content: str
+    filename: str = "docbrain-export"
+
+
+@app.post("/api/export")
+def export_file(body: ExportIn):
+    if body.format not in export.MIME:
+        raise HTTPException(400, f"Unsupported format {body.format}")
+    name = "".join(c for c in body.filename if c.isalnum() or c in "-_ ")[:60].strip() or "docbrain-export"
+    return Response(export.build(body.format, body.content), media_type=export.MIME[body.format],
+                    headers={"Content-Disposition": f'attachment; filename="{name}.{body.format}"'})
+
+
+@app.post("/api/transcribe")
+def transcribe(file: UploadFile = File(...)):
+    """Speech-to-text for the chat microphone (not stored). Accepts browser recordings (webm/ogg/mp4/wav)."""
+    ext = os.path.splitext(file.filename or "")[1].lower() or ".webm"
+    data = file.file.read(MAX_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_MB * 1024 * 1024:
+        raise HTTPException(413, f"Recording too large (limit {MAX_MB} MB)")
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as t:
+        t.write(data)
+    try:
+        return {"text": parsers._media(t.name).strip()}
+    except Exception as e:
+        raise HTTPException(422, f"Could not read the recording: {e}")
+    finally:
+        os.unlink(t.name)

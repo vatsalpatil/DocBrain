@@ -1,50 +1,141 @@
-import { Send } from 'lucide-react'
+import { ArrowUp, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { ask } from '@/api'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { ExportBar, Rich } from '@/components/Rich'
+import { ACCEPT, askStream, transcribe } from '@/api'
+import { useRecorder } from '@/lib/useRecorder'
 import { cn } from '@/lib/utils'
 
-type Msg = { role: 'user' | 'ai'; text: string; sources?: string[]; model?: string | null }
+type Msg = { role: 'user' | 'assistant'; text: string; sources?: string[]; model?: string | null; error?: boolean }
 
-export function Chat({ hasDocs }: { hasDocs: boolean }) {
+const STARTERS = ['Summarize my documents', 'What are the key numbers or dates?', 'List action items as a table I can download', 'Draw a flow diagram of the main process']
+
+type Props = { hasDocs: boolean; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => void }
+
+export function Chat({ hasDocs, pending, onPendingUsed, onFiles }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
   const end = useRef<HTMLDivElement>(null)
-  useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth' }) }, [msgs])
+  const fileInput = useRef<HTMLInputElement>(null)
+  const { recording, seconds, start, stop } = useRecorder()
+  const [transcribing, setTranscribing] = useState(false)
+  const [micError, setMicError] = useState('')
+  const abort = useRef<AbortController | null>(null)
+  const msgsRef = useRef<Msg[]>([])
+  msgsRef.current = msgs
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault()
-    const question = q.trim()
-    if (!question || busy) return
-    setQ(''); setBusy(true)
-    setMsgs((m) => [...m, { role: 'user', text: question }])
+  useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }) }, [msgs])
+  useEffect(() => { if (pending) { onPendingUsed(); void send(pending) } }, [pending]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function toggleMic() {
+    setMicError('')
+    if (!recording) {
+      try { await start() } catch (e) { setMicError((e as Error).message) }
+      return
+    }
+    const blob = await stop()
+    if (blob.size < 1000) return setMicError('Nothing was recorded.')
+    setTranscribing(true)
     try {
-      const r = await ask(question)
-      setMsgs((m) => [...m, { role: 'ai', text: r.answer, model: r.model, sources: [...new Set(r.sources.map((s) => s.name))] }])
+      const { text } = await transcribe(blob)
+      if (text) setQ((v) => (v ? v + ' ' : '') + text); else setMicError('No speech detected.')
+    } catch (e) { setMicError((e as Error).message) }
+    setTranscribing(false)
+  }
+
+  const patchLast = (f: (m: Msg) => Msg) => setMsgs((m) => [...m.slice(0, -1), f(m[m.length - 1])])
+
+  async function send(text: string) {
+    const question = text.trim()
+    if (!question || busy) return
+    const history = msgsRef.current.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
+    setQ(''); setBusy(true)
+    setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
+    const ctl = (abort.current = new AbortController())
+    try {
+      await askStream(question, history, (e) => {
+        if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }))
+        else if (e.type === 'token') patchLast((m) => ({ ...m, text: m.text + e.text }))
+        else if (e.type === 'done') patchLast((m) => ({ ...m, model: e.model }))
+        else patchLast((m) => ({ ...m, text: m.text || e.message, error: true }))
+      }, ctl.signal)
     } catch (err) {
-      setMsgs((m) => [...m, { role: 'ai', text: `Error: ${(err as Error).message}` }])
+      if ((err as Error).name !== 'AbortError') patchLast((m) => ({ ...m, text: (err as Error).message, error: true }))
     }
     setBusy(false)
   }
 
   return (
-    <div className="flex h-full min-h-[28rem] flex-col rounded-lg border border-border bg-card">
-      <div className="flex-1 space-y-3 overflow-auto p-4" aria-live="polite">
-        {!msgs.length && <p className="text-sm text-muted-foreground">{hasDocs ? 'Ask anything about your uploaded files.' : 'Upload a file first, then ask questions about it.'}</p>}
-        {msgs.map((m, i) => (
-          <div key={i} className={cn('max-w-[85%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm', m.role === 'user' ? 'ml-auto bg-primary text-primary-foreground' : 'bg-muted')}>
-            {m.text}
-            {m.sources && m.sources.length > 0 && <p className="mt-2 text-xs text-muted-foreground">Sources: {m.sources.join(', ')}{m.model ? ` · ${m.model}` : ''}</p>}
+    <div className="mx-auto flex h-full w-full max-w-3xl flex-col">
+      <div className="flex-1 space-y-6 overflow-auto py-4" aria-live="polite">
+        {!msgs.length && (
+          <div className="flex flex-col items-center gap-4 pt-16 text-center">
+            <div className="grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-primary to-accent"><Sparkles className="size-6 text-white" /></div>
+            <h2 className="text-2xl font-semibold"><span className="gradient-text">Ask your data anything</span></h2>
+            <p className="max-w-md text-sm text-muted-foreground">{hasDocs ? 'Answers are grounded in your uploaded files, with sources.' : 'Upload a file in the sidebar first, then ask questions about it.'}</p>
+            {hasDocs && (
+              <div className="mt-2 grid w-full gap-2 sm:grid-cols-2">
+                {STARTERS.map((s) => (
+                  <button key={s} onClick={() => send(s)} className="glass rounded-xl border border-border p-3 text-left text-sm transition hover:border-primary">{s}</button>
+                ))}
+              </div>
+            )}
           </div>
-        ))}
-        {busy && <p className="text-sm text-muted-foreground">Thinking…</p>}
+        )}
+        {msgs.map((m, i) => {
+          const last = i === msgs.length - 1
+          return m.role === 'user' ? (
+            <div key={i} className="flex justify-end gap-3">
+              <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-sm text-primary-foreground">{m.text}</div>
+              <div className="grid size-8 shrink-0 place-items-center rounded-full bg-muted"><User className="size-4" /></div>
+            </div>
+          ) : (
+            <div key={i} className="flex gap-3">
+              <div className="grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-accent"><Sparkles className="size-4 text-white" /></div>
+              <div className="min-w-0 flex-1 space-y-2">
+                <div className={cn('md text-sm leading-relaxed', m.error && 'text-red-400', busy && last && 'cursor')}>
+                  {m.text ? <Rich>{m.text}</Rich> : busy && last ? <span className="text-muted-foreground">Searching your documents…</span> : null}
+                </div>
+                {!!m.sources?.length && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="text-muted-foreground">Sources</span>
+                    {m.sources.map((s) => <span key={s} className="rounded-full border border-border bg-muted px-2 py-0.5">{s}</span>)}
+                    {m.model && <span className="text-muted-foreground">· {m.model}</span>}
+                  </div>
+                )}
+                {!!m.text && !(busy && last) && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button aria-label="Copy answer" onClick={() => navigator.clipboard?.writeText(m.text)} className="text-muted-foreground hover:text-foreground"><Copy className="size-3.5" /></button>
+                    {!m.error && <ExportBar content={m.text} />}
+                  </div>
+                )}
+              </div>
+            </div>
+          )
+        })}
         <div ref={end} />
       </div>
-      <form onSubmit={send} className="flex gap-2 border-t border-border p-3">
-        <Input aria-label="Question" placeholder="Ask about your data…" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Button type="submit" disabled={busy || !q.trim()}><Send className="size-4" />Send</Button>
+      {micError && <p role="alert" className="mb-1 text-xs text-red-400">{micError}</p>}
+      {recording && <p role="status" className="mb-1 flex items-center gap-2 text-xs text-red-300"><span className="size-2 animate-pulse rounded-full bg-red-500" />Recording {seconds}s - click the mic again to stop</p>}
+      <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className="glass mb-2 flex items-end gap-2 rounded-2xl border border-border p-2 focus-within:border-primary">
+        <input ref={fileInput} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) onFiles(e.target.files); e.target.value = '' }} />
+        <button type="button" aria-label="Attach files" onClick={() => fileInput.current?.click()} className="grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"><Paperclip className="size-4" /></button>
+        <textarea
+          aria-label="Question" rows={1} value={q} placeholder="Ask about your data…"
+          onChange={(e) => setQ(e.target.value)}
+          onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); onFiles(e.clipboardData.files) } }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(q) } }}
+          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
+        />
+        <button type="button" aria-label={recording ? 'Stop recording' : 'Record voice'} disabled={transcribing || busy} onClick={toggleMic}
+          className={cn('grid size-9 place-items-center rounded-xl hover:bg-muted', recording ? 'bg-red-500/20 text-red-400' : 'text-muted-foreground hover:text-foreground')}>
+          {transcribing ? <Loader2 className="size-4 animate-spin" /> : recording ? <Square className="size-4" /> : <Mic className="size-4" />}
+        </button>
+        {busy ? (
+          <button type="button" aria-label="Stop" onClick={() => abort.current?.abort()} className="grid size-9 place-items-center rounded-xl bg-muted hover:bg-border"><Square className="size-4" /></button>
+        ) : (
+          <button type="submit" aria-label="Send" disabled={!q.trim()} className="grid size-9 place-items-center rounded-xl bg-primary text-white disabled:opacity-40"><ArrowUp className="size-4" /></button>
+        )}
       </form>
     </div>
   )

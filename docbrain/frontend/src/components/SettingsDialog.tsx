@@ -54,7 +54,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
                 <li key={m.id}>
                   <button type="button" onClick={() => setModel(m.id)} className="flex w-full items-center justify-between gap-2 px-2 py-1.5 text-left hover:bg-muted">
                     <span className="truncate">{m.name}<span className="block truncate text-xs text-muted-foreground">{m.id}</span></span>
-                    {m.free && <span className="shrink-0 rounded-full bg-green-100 px-2 text-xs text-green-700">free</span>}
+                    {m.free && <span className="shrink-0 rounded-full bg-green-500/15 px-2 text-xs text-green-400">free</span>}
                   </button>
                 </li>
               ))}
