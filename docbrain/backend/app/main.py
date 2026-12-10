@@ -126,10 +126,25 @@ def patch_doc(doc_id: int, body: DocPatch):
     return {"ok": True}
 
 
-def _scope(folder_id: int | None, doc_id: int | None = None):
-    if doc_id is not None:  # one chosen file wins over a folder
-        return [doc_id] if store.get_doc(doc_id) else []
-    return None if folder_id is None else store.doc_ids_in(folder_id)
+@app.post("/api/documents/{doc_id}/copy")
+def copy_doc(doc_id: int, body: DocPatch):
+    if not store.get_doc(doc_id):
+        raise HTTPException(404, "Not found")
+    if body.folder_id is not None and not store.folder_exists(body.folder_id):
+        raise HTTPException(404, "Folder not found")
+    return {"id": store.copy_doc(doc_id, body.folder_id)}
+
+
+def _scope(folder_id: int | None, doc_id: int | None = None, folder_ids: list[int] | None = None, doc_ids: list[int] | None = None):
+    """None = all documents; otherwise the union of every chosen file and everything inside every chosen folder."""
+    fs = list(folder_ids or []) + ([folder_id] if folder_id is not None else [])
+    ds = list(doc_ids or []) + ([doc_id] if doc_id is not None else [])
+    if not fs and not ds:
+        return None
+    ids: set[int] = {d for d in ds if store.get_doc(d)}
+    for f in fs:
+        ids.update(store.doc_ids_in(f))
+    return sorted(ids)
 
 
 @app.get("/api/search")
@@ -142,12 +157,14 @@ class Ask(BaseModel):
     history: list[dict] = []
     folder_id: int | None = None
     doc_id: int | None = None
+    folder_ids: list[int] = []
+    doc_ids: list[int] = []
 
 
 @app.post("/api/ask")
 def ask(body: Ask):
     try:
-        return ai.answer(body.question, store.search(body.question, 5, _scope(body.folder_id, body.doc_id)), body.history)
+        return ai.answer(body.question, store.search(body.question, 5, _scope(body.folder_id, body.doc_id, body.folder_ids, body.doc_ids)), body.history)
     except Exception as e:
         raise HTTPException(502, ai.describe_error(e))
 
@@ -295,7 +312,7 @@ def ask_stream(body: Ask):
     """Server-sent events: one `sources` event, many `token` events, then `done` (or `error`)."""
     import json
 
-    scope = _scope(body.folder_id, body.doc_id)
+    scope = _scope(body.folder_id, body.doc_id, body.folder_ids, body.doc_ids)
     hits = store.search(body.question, 4, scope)
     images = _images_for(body.question, hits, scope)
 

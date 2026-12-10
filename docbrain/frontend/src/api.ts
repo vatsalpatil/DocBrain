@@ -75,12 +75,11 @@ export async function askStream(
   history: { role: string; content: string }[],
   onEvent: (e: StreamEvent) => void,
   signal?: AbortSignal,
-  folderId: number | null = null,
-  docId: number | null = null,
+  scope: Scope = { folders: [], docs: [] },
 ) {
   const r = await fetch('/api/ask/stream', {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, history, folder_id: folderId, doc_id: docId }),
+    body: JSON.stringify({ question, history, folder_ids: scope.folders, doc_ids: scope.docs }),
   })
   if (!r.ok || !r.body) throw new Error(`Request failed (${r.status})`)
   const reader = r.body.getReader()
@@ -125,3 +124,6 @@ export type Preview = {
 }
 export const preview = (id: number) => fetch(`/api/documents/${id}/preview`).then(j<Preview>)
 export const fileUrl = (id: number, download = false) => `/api/documents/${id}/file${download ? '?download=true' : ''}`
+
+/** What chat works on: empty lists = all documents. */
+export type Scope = { folders: number[]; docs: number[] }

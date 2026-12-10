@@ -1,8 +1,9 @@
+import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
 import { ArrowUp, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
-import { ACCEPT, askStream, type Doc, type Folder } from '@/api'
+import { ACCEPT, askStream, type Doc, type Folder, type Scope } from '@/api'
 import { useDictation } from '@/lib/useDictation'
 import { Waveform } from '@/components/Waveform'
 import type { Msg } from '@/lib/chats'
@@ -10,9 +11,9 @@ import { cn } from '@/lib/utils'
 
 const STARTERS = ['Summarize my documents', 'What are the key numbers or dates?', 'List action items as a table I can download', 'Draw a flow diagram of the main process']
 
-type Props = { initial: Msg[]; onSave: (m: Msg[]) => void; hasDocs: boolean; docs: Doc[]; folders: Folder[]; folderId: number | null; docId: number | null; onScope: (folder: number | null, docId: number | null) => void; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => void }
+type Props = { initial: Msg[]; onSave: (m: Msg[]) => void; hasDocs: boolean; recent: number[]; docs: Doc[]; folders: Folder[]; scope: Scope; onScope: (s: Scope) => void; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => void }
 
-export function Chat({ initial, onSave, hasDocs, docs, folders, folderId, docId, onScope, pending, onPendingUsed, onFiles }: Props) {
+export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, onScope, pending, onPendingUsed, onFiles }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>(initial)
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
@@ -46,6 +47,14 @@ export function Chat({ initial, onSave, hasDocs, docs, folders, folderId, docId,
     const question = text.trim()
     if (!question || busy) return
     dict.cancel()
+    const cmd = parseCommand(question, folders)
+    if (cmd) { // organising files: done locally, no AI call, no tokens
+      setQ(''); dirty.current = true
+      setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: 'Working on it…' }])
+      try { const reply = await runCommand(cmd, question, recent, scope.docs); patchLast((m) => ({ ...m, text: reply })) }
+      catch (err) { patchLast((m) => ({ ...m, text: `Could not do that: ${(err as Error).message}`, error: true })) }
+      return
+    }
     const history = msgsRef.current.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
     setQ(''); setBusy(true); dirty.current = true
     setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
@@ -56,7 +65,7 @@ export function Chat({ initial, onSave, hasDocs, docs, folders, folderId, docId,
         else if (e.type === 'token') patchLast((m) => ({ ...m, text: m.text + e.text }))
         else if (e.type === 'done') { patchLast((m) => ({ ...m, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images })); window.dispatchEvent(new Event('usage-changed')) }
         else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
-      }, ctl.signal, folderId, docId)
+      }, ctl.signal, scope)
     } catch (err) {
       if ((err as Error).name !== 'AbortError') patchLast((m) => ({ ...m, text: (err as Error).message, error: true }))
     }
@@ -113,7 +122,7 @@ export function Chat({ initial, onSave, hasDocs, docs, folders, folderId, docId,
         })}
         <div ref={end} />
       </div>
-      <ScopePicker docs={docs} folders={folders} folder={folderId} docId={docId} onPick={onScope} />
+      <ScopePicker docs={docs} folders={folders} scope={scope} onChange={onScope} />
       {dict.error && <p role="alert" className="mb-1 text-xs text-red-400">{dict.error}</p>}
       {dict.active && (
         <div role="status" aria-live="polite" className="glass mb-2 flex items-center gap-3 rounded-xl border border-primary/50 px-3 py-2">

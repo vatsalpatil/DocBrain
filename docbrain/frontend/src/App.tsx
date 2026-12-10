@@ -1,6 +1,6 @@
 import { Database, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { createFolder, listDocs, listFolders, upload, type Doc, type Folder } from '@/api'
+import { createFolder, listDocs, listFolders, upload, type Doc, type Folder, type Scope } from '@/api'
 import { Chat } from '@/components/Chat'
 import { ChatHistory } from '@/components/ChatHistory'
 import { CHAT_FOLDER, DataSources } from '@/components/DataSources'
@@ -17,8 +17,8 @@ export default function App() {
   const [docs, setDocs] = useState<Doc[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
   const [folder, setFolder] = useState<number | null>(null)
-  const [scopeDoc, setScopeDoc] = useState<number | null>(null)
-  const [chatFolder, setChatFolder] = useState<number | null>(null) // chat scope is separate from the Data sources browsing folder; default is all documents
+  const [recent, setRecent] = useState<number[]>([]) // files attached in chat most recently, for "move these to ..."
+  const [scope, setScope] = useState<Scope>({ folders: [], docs: [] }) // chat scope is separate from the Data sources browsing folder; default is all documents
   const [selected, setSelected] = useState<number | null>(null)
   const [tab, setTab] = useState<Tab>('chat')
   const [dragging, setDragging] = useState(false)
@@ -51,6 +51,7 @@ export default function App() {
     setFolder((cur) => (cur != null && !f.some((x) => x.id === cur) ? null : cur))
   }), [])
   useEffect(() => { refresh() }, [refresh])
+  useEffect(() => { window.addEventListener('docs-changed', refresh); return () => window.removeEventListener('docs-changed', refresh) }, [refresh])
 
   /** Imports files. Files attached in the chat go to the "Chat uploads" folder so they show up in Data sources too. */
   async function addFiles(files: FileList | File[], from: 'chat' | 'import' = 'import') {
@@ -62,9 +63,10 @@ export default function App() {
         target = fs.find((f) => f.name === CHAT_FOLDER && f.parent_id == null)?.id ?? ((await createFolder(CHAT_FOLDER, null)) as Folder).id
       } catch { target = folder }
     }
+    if (from === 'chat') setRecent([])
     for (const f of list) {
       const id = Date.now() + Math.random()
-      try { await upload(f, target); setNotes((n) => [...n, { id, text: from === 'chat' ? `Added ${f.name} to ${CHAT_FOLDER}` : `Added ${f.name}` }]) }
+      try { const r = (await upload(f, target)) as { id: number }; if (from === 'chat') setRecent((x) => [...x, r.id]); setNotes((n) => [...n, { id, text: from === 'chat' ? `Added ${f.name} to ${CHAT_FOLDER}` : `Added ${f.name}` }]) }
       catch (e) { setNotes((n) => [...n, { id, text: `${f.name}: ${(e as Error).message.replace(`${f.name}: `, '')}`, bad: true }]) }
       setTimeout(() => setNotes((n) => n.filter((x) => x.id !== id)), 5000)
     }
@@ -114,7 +116,7 @@ export default function App() {
           {tab === 'settings' ? <SettingsPage />
             : tab === 'flow' ? <HowItWorks onGo={setTab} />
             : tab === 'data' ? <DataSources docs={docs} folders={folders} folder={folder} selected={selected} onFolder={setFolder} onSelect={setSelected} onView={setViewing} onChange={refresh} onFiles={(f) => addFiles(f)} onAsk={ask} />
-            : <Chat key={hist.activeId} initial={hist.chats.find((c) => c.id === hist.activeId)?.msgs ?? []} onSave={(m) => hist.save(hist.activeId, m)} hasDocs={docs.length > 0} docs={docs} folders={folders} folderId={folders.some((f) => f.id === chatFolder) ? chatFolder : null} docId={docs.some((d) => d.id === scopeDoc) ? scopeDoc : null} onScope={(f, d) => { setChatFolder(f); setScopeDoc(d) }} pending={pending} onPendingUsed={() => setPending(null)} onFiles={(f) => addFiles(f, 'chat')} />}
+            : <Chat key={hist.activeId} initial={hist.chats.find((c) => c.id === hist.activeId)?.msgs ?? []} onSave={(m) => hist.save(hist.activeId, m)} hasDocs={docs.length > 0} recent={recent} docs={docs} folders={folders} scope={{ folders: scope.folders.filter((id) => folders.some((f) => f.id === id)), docs: scope.docs.filter((id) => docs.some((d) => d.id === id)) }} onScope={setScope} pending={pending} onPendingUsed={() => setPending(null)} onFiles={(f) => addFiles(f, 'chat')} />}
         </div>
       </main>
       {viewing != null && <Viewer id={viewing} onClose={() => setViewing(null)} onAsk={ask} />}

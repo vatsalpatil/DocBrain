@@ -620,3 +620,29 @@ def test_chat_scoped_to_single_file(client, tmp_path, monkeypatch):
     monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["ok"]}))
     r = client.post("/api/ask/stream", json={"question": "lapis", "doc_id": did})
     assert _events(r)[0]["sources"] == ["two.csv"]
+
+
+def test_chat_scoped_to_several_folders_and_files(client, tmp_path, monkeypatch):
+    from app import ai
+    fa = client.post("/api/folders", json={"name": "A"}).json(); fb = client.post("/api/folders", json={"name": "B"}).json()
+    for name, fid in (("a.csv", fa["id"]), ("b.csv", fb["id"]), ("loose.csv", None), ("other.csv", None)):
+        (tmp_path / name).write_text("x,y\nlapis,1\n")
+        with open(tmp_path / name, "rb") as fh:
+            client.post("/api/upload", files={"file": (name, fh)}, data={"folder_id": str(fid)} if fid else {})
+    loose = next(d["id"] for d in client.get("/api/documents").json() if d["name"] == "loose.csv")
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["ok"]}))
+    r = client.post("/api/ask/stream", json={"question": "lapis", "folder_ids": [fa["id"], fb["id"]], "doc_ids": [loose]})
+    assert _events(r)[0]["sources"] == ["a.csv", "b.csv", "loose.csv"]
+
+
+def test_copy_document_into_folder_keeps_original_and_search(client, tmp_path):
+    f = client.post("/api/folders", json={"name": "Copies"}).json()
+    p = tmp_path / "c.csv"; p.write_text("a,b\nlapis,1\n"); up(client, p)
+    did = client.get("/api/documents").json()[0]["id"]
+    new = client.post(f"/api/documents/{did}/copy", json={"folder_id": f["id"]}).json()["id"]
+    docs = {d["id"]: d for d in client.get("/api/documents").json()}
+    assert docs[new]["folder_id"] == f["id"] and docs[did]["folder_id"] is None and docs[new]["name"] == "c.csv"
+    assert client.get(f"/api/documents/{new}/file").status_code == 200
+    assert client.post(f"/api/documents/{did}/copy", json={"folder_id": 99}).status_code == 404
+    assert client.post("/api/documents/9999/copy", json={}).status_code == 404

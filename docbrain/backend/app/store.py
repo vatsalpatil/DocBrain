@@ -1,5 +1,6 @@
 """SQLite storage with FTS5 full-text search (free, local, no server)."""
 import os
+import shutil
 import sqlite3
 import time
 
@@ -140,6 +141,19 @@ def delete_folder(fid: int):
 def move_doc(did: int, folder_id: int | None):
     with conn() as c:
         c.execute("UPDATE docs SET folder_id=? WHERE id=?", (folder_id, did))
+
+
+def copy_doc(did: int, folder_id: int | None) -> int | None:
+    """Duplicate a document (text, search index and original file) into another folder."""
+    d = get_doc(did)
+    if not d:
+        return None
+    new = add_doc(d["name"], d["kind"], d["text"], folder_id)
+    try:
+        shutil.copyfile(original_path(did, d["kind"]), original_path(new, d["kind"]))
+    except OSError:
+        pass
+    return new
 
 
 def doc_ids_in(fid: int) -> list[int]:
