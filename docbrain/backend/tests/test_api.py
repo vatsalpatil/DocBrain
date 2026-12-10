@@ -763,8 +763,8 @@ def test_password_gate(client, monkeypatch):
     monkeypatch.setenv("DOCBRAIN_PASSWORD", "s3cret")
     import base64
     assert client.get("/api/documents").status_code == 401
-    good = {"Authorization": "Basic " + base64.b64encode(b"me:s3cret").decode()}
-    bad = {"Authorization": "Basic " + base64.b64encode(b"me:nope").decode()}
+    good = {"Authorization": "Basic " + base64.b64encode(b"admin:s3cret").decode()}
+    bad = {"Authorization": "Basic " + base64.b64encode(b"admin:nope").decode()}
     assert client.get("/api/documents", headers=bad).status_code == 401
     assert client.get("/api/documents", headers=good).status_code == 200
     monkeypatch.delenv("DOCBRAIN_PASSWORD")
@@ -867,10 +867,10 @@ def test_login_page_and_oauth_connection_for_mcp(tmp_path, monkeypatch):
     with contextlib.nullcontext(TestClient(main.app, follow_redirects=False, raise_server_exceptions=False)) as c:  # no lifespan: the MCP transport runs once per process and is exercised in the other MCP test
         # browser: redirected to the login page, wrong password refused, right password sets the cookie
         r = c.get("/", headers={"Accept": "text/html"}); assert r.status_code == 302 and r.headers["location"].startswith("/login?next=")
-        assert "Password" in c.get("/login").text
+        assert "Password" in c.get("/login").text and "User ID" in c.get("/login").text
         monkeypatch.setattr("time.sleep", lambda s: None)
-        assert c.post("/login?next=/", data={"password": "nope"}).status_code == 401
-        ok = c.post("/login?next=/", data={"password": "s3cret"}); assert ok.status_code == 303 and "docbrain_auth" in ok.headers["set-cookie"]
+        assert c.post("/login?next=/", data={"username": "admin", "password": "nope"}).status_code == 401
+        ok = c.post("/login?next=/", data={"username": "admin", "password": "s3cret"}); assert ok.status_code == 303 and "docbrain_auth" in ok.headers["set-cookie"]
         assert c.get("/api/documents").status_code == 200      # cookie is kept by the client
         c.cookies.clear()
         assert c.get("/api/documents").status_code == 401
@@ -887,12 +887,12 @@ def test_login_page_and_oauth_connection_for_mcp(tmp_path, monkeypatch):
         page = c.get("/oauth/authorize", params=q); assert page.status_code == 200 and "Test app" in page.text
         assert c.get("/oauth/authorize", params={**q, "redirect_uri": "http://evil/cb"}).status_code == 400
         form = {k: q[k] for k in ("client_id", "redirect_uri", "code_challenge", "state")}
-        assert c.post("/oauth/authorize", data={**form, "password": "bad"}).status_code == 401
-        go = c.post("/oauth/authorize", data={**form, "password": "s3cret"}); assert go.status_code == 302
+        assert c.post("/oauth/authorize", data={**form, "username": "admin", "password": "bad"}).status_code == 401
+        go = c.post("/oauth/authorize", data={**form, "username": "admin", "password": "s3cret"}); assert go.status_code == 302
         qs = parse_qs(urlparse(go.headers["location"]).query); assert qs["state"] == ["xyz"]
         bad = c.post("/oauth/token", data={"grant_type": "authorization_code", "code": qs["code"][0], "client_id": cid, "redirect_uri": "http://localhost:9/cb", "code_verifier": "wrong"})
         assert bad.status_code == 400   # the code is single-use, a wrong verifier burns it
-        go = c.post("/oauth/authorize", data={**form, "password": "s3cret"}); code = parse_qs(urlparse(go.headers["location"]).query)["code"][0]
+        go = c.post("/oauth/authorize", data={**form, "username": "admin", "password": "s3cret"}); code = parse_qs(urlparse(go.headers["location"]).query)["code"][0]
         tok = c.post("/oauth/token", data={"grant_type": "authorization_code", "code": code, "client_id": cid, "redirect_uri": "http://localhost:9/cb", "code_verifier": verifier}).json()
         c.cookies.clear()
         h = {"Authorization": f"Bearer {tok['access_token']}"}

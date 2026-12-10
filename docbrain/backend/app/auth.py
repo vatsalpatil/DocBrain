@@ -36,8 +36,8 @@ def password() -> str | None:
 
 
 def username() -> str | None:
-    """Optional: when DOCBRAIN_USER is set the sign-in form asks for that user id as well as the password."""
-    return os.getenv("DOCBRAIN_USER") or None
+    """The sign-in asks for a user ID as well as the password. It is DOCBRAIN_USER, or "admin" when only DOCBRAIN_PASSWORD is set."""
+    return (os.getenv("DOCBRAIN_USER") or "admin") if password() else None
 
 
 def creds_ok(user: str, pw: str) -> bool:
