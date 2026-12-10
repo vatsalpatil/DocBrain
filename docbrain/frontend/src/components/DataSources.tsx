@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react'
 import { ACCEPT, MAX_MB, deleteDoc, type Doc, type Folder } from '@/api'
 import { DataTree } from '@/components/DataTree'
 import { cn } from '@/lib/utils'
+import { confirmAction } from '@/lib/confirm'
 
 export const CHAT_FOLDER = 'Chat uploads'
 
@@ -77,7 +78,7 @@ export function DataSources({ docs, folders, folder, selected, onFolder, onSelec
                     <td className="px-3 py-2"><span className="flex justify-end gap-1">
                       <button aria-label={`Preview ${d.name}`} title="Preview" onClick={(e) => { e.stopPropagation(); onView(d.id) }} className="grid size-7 place-items-center rounded-md hover:bg-muted"><Eye className="size-4" /></button>
                       <button aria-label={`Ask AI about ${d.name}`} title="Ask AI" onClick={(e) => { e.stopPropagation(); onAsk(`Summarize the file "${d.name}"`) }} className="grid size-7 place-items-center rounded-md hover:bg-muted"><MessageSquare className="size-4" /></button>
-                      <button aria-label={`Delete ${d.name}`} title="Delete" onClick={async (e) => { e.stopPropagation(); if (!confirm(`Delete "${d.name}"? This removes it and its stored copy.`)) return; try { await deleteDoc(d.id); onChange() } catch (x) { setErr((x as Error).message) } }} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button></span></td>
+                      <button aria-label={`Delete ${d.name}`} title="Delete" onClick={async (e) => { e.stopPropagation(); if (!(await confirmAction({ title: `Delete "${d.name}"?`, message: 'The file and its stored copy are removed. This cannot be undone.' }))) return; try { await deleteDoc(d.id); onChange() } catch (x) { setErr((x as Error).message) } }} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-red-400"><Trash2 className="size-4" /></button></span></td>
                   </tr>
                 ))}
                 {!rows.length && <tr><td colSpan={6} className="px-3 py-10 text-center text-muted-foreground">{docs.length ? 'No files match.' : 'No data yet - drop files above to import them.'}</td></tr>}

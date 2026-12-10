@@ -10,6 +10,7 @@ import { UsagePanel } from '@/components/UsagePanel'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
+import { confirmAction } from '@/lib/confirm'
 
 /** One stored key. Masked by default; Show fetches the full key from the local backend and hides it again after 30 s. */
 function KeyReveal({ id, hint }: { id: string; hint: string }) {
@@ -97,7 +98,7 @@ export function SettingsPage() {
                 <span className="min-w-0 flex-1"><span className="block truncate">{k.label}</span><KeyReveal id={k.id} hint={k.hint} /></span>
                 {k.exhausted && <span className="rounded-full bg-amber-500/15 px-2 text-xs text-amber-300">resting</span>}
                 <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={k.enabled} onChange={(e) => guard(() => patchKey(k.id, { enabled: e.target.checked }))} />Enabled</label>
-                <button aria-label={`Remove ${k.label}`} onClick={() => guard(() => removeKey(k.id), 'Key removed.')} className="text-muted-foreground hover:text-red-400"><Trash2 className="size-4" /></button>
+                <button aria-label={`Remove ${k.label}`} onClick={async () => { if (await confirmAction({ title: `Remove "${k.label}"?`, message: 'The key is deleted from this server. Make sure you still have a copy if you need it again.', confirmLabel: 'Remove' })) guard(() => removeKey(k.id), 'Key removed.') }} className="text-muted-foreground hover:text-red-400"><Trash2 className="size-4" /></button>
               </li>
             ))}
             {s && !s.keys.length && <li className="text-sm text-muted-foreground">No keys yet - add your first one below.</li>}

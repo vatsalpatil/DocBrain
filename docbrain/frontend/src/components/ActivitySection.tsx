@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { clearActivity, getActivity, saveSettings, type Activity, type Settings } from '@/api'
 import { Button } from '@/components/ui/button'
+import { confirmAction } from '@/lib/confirm'
 
 const mb = (b: number) => (b > 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`)
 const LABEL: Record<string, string> = { ask: 'Question', web: 'Web search', upload: 'Upload', mcp: 'MCP call' }
@@ -30,7 +31,7 @@ export function ActivitySection({ settings, onSettings }: { settings: Settings |
       </div>
       <div className="flex items-center justify-between text-sm text-muted-foreground">
         <span>Recent activity</span>
-        {!!a?.recent.length && <Button variant="outline" size="sm" onClick={async () => { if (confirm('Clear the activity log?')) { await clearActivity(); void load() } }}>Clear log</Button>}
+        {!!a?.recent.length && <Button variant="outline" size="sm" onClick={async () => { if (await confirmAction({ title: 'Clear the activity log?', message: 'The list of questions, uploads, web searches and MCP calls is erased. Your documents are not affected.', confirmLabel: 'Clear log' })) { await clearActivity(); void load() } }}>Clear log</Button>}
       </div>
       <ul className="divide-y divide-border rounded-xl border border-border text-sm">
         {a?.recent.map((r, i) => (

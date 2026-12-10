@@ -2,6 +2,7 @@ import { Eye, ChevronDown, ChevronRight, FileText, Folder as FolderIcon, FolderO
 import { useMemo, useState } from 'react'
 import { createFolder, deleteDoc, deleteFolder, moveDoc, moveFolder, renameFolder, upload, type Doc, type Folder } from '@/api'
 import { cn } from '@/lib/utils'
+import { confirmAction } from '@/lib/confirm'
 
 type Props = {
   docs: Doc[]; folders: Folder[]; selected: number | null; folder: number | null
@@ -83,7 +84,7 @@ export function DataTree({ docs, folders, selected, folder, onSelect, onView, on
           <span className="hidden gap-1 group-hover:flex">
             <button aria-label={`New subfolder in ${f.name}`} title="New subfolder" onClick={() => { setOpen((s) => new Set(s).add(f.id)); setEditing({ id: 'new', parent: f.id }) }}><FolderPlus className="size-3.5 text-muted-foreground hover:text-foreground" /></button>
             <button aria-label={`Rename ${f.name}`} title="Rename" onClick={() => setEditing({ id: f.id, parent: f.parent_id })}><Pencil className="size-3.5 text-muted-foreground hover:text-foreground" /></button>
-            <button aria-label={`Delete folder ${f.name}`} title="Delete folder (files move up)" onClick={() => { if (confirm(`Delete folder "${f.name}" and its subfolders? Files inside move up one level.`)) guard(async () => { await deleteFolder(f.id); if (folder === f.id) onFolder(null) }) }}><Trash2 className="size-3.5 text-muted-foreground hover:text-red-400" /></button>
+            <button aria-label={`Delete folder ${f.name}`} title="Delete folder (files move up)" onClick={async () => { if (await confirmAction({ title: `Delete folder "${f.name}"?`, message: 'Its subfolders are removed too. The files inside are not deleted: they move up one level.' })) guard(async () => { await deleteFolder(f.id); if (folder === f.id) onFolder(null) }) }}><Trash2 className="size-3.5 text-muted-foreground hover:text-red-400" /></button>
           </span>
         </div>
         {isOpen && (
@@ -110,7 +111,7 @@ export function DataTree({ docs, folders, selected, folder, onSelect, onView, on
         <FileText className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{d.name}</span>
       </button>
       <button aria-label={`Preview ${d.name}`} title="Preview" className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => onView(d.id)}><Eye className="size-4 text-muted-foreground hover:text-foreground" /></button>
-      <button aria-label={`Delete ${d.name}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => guard(() => deleteDoc(d.id))}><Trash2 className="size-4 text-muted-foreground" /></button>
+      <button aria-label={`Delete ${d.name}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={async () => { if (await confirmAction({ title: `Delete "${d.name}"?`, message: 'The file and its stored copy are removed. This cannot be undone.' })) guard(() => deleteDoc(d.id)) }}><Trash2 className="size-4 text-muted-foreground" /></button>
     </li>
   )
 

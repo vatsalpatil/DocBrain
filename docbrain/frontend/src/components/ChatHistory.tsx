@@ -2,6 +2,7 @@ import { MessageSquare, Pencil, Plus, Search, Settings, Trash2 } from 'lucide-re
 import { useState } from 'react'
 import { groupByDay, type Chat } from '@/lib/chats'
 import { cn } from '@/lib/utils'
+import { confirmAction } from '@/lib/confirm'
 
 type Props = { chats: Chat[]; activeId: string; showActive: boolean; onSelect: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; onRename: (id: string, t: string) => void; onClearAll: () => void; settingsActive?: boolean; onSettings?: () => void }
 
@@ -36,14 +37,14 @@ export function ChatHistory({ chats, activeId, showActive, onSelect, onNew, onDe
                       className="flex min-w-0 flex-1 items-center gap-2 px-2 py-1.5 text-left text-sm"><MessageSquare className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{c.title}</span></button>
                   )}
                   <button aria-label={`Rename ${c.title}`} className="opacity-0 focus:opacity-100 group-hover:opacity-100" onClick={() => setEditing(c.id)}><Pencil className="size-3.5 text-muted-foreground hover:text-foreground" /></button>
-                  <button aria-label={`Delete chat ${c.title}`} className="opacity-0 focus:opacity-100 group-hover:opacity-100" onClick={() => onDelete(c.id)}><Trash2 className="size-3.5 text-muted-foreground hover:text-red-400" /></button>
+                  <button aria-label={`Delete chat ${c.title}`} className="opacity-0 focus:opacity-100 group-hover:opacity-100" onClick={async () => { if (await confirmAction({ title: 'Delete this chat?', message: `"${c.title}" will be removed from this browser. This cannot be undone.` })) onDelete(c.id) }}><Trash2 className="size-3.5 text-muted-foreground hover:text-red-400" /></button>
                 </li>
               ))}
             </ul>
           </div>
         ))}
       </nav>
-      {chats.length > 0 && <button onClick={() => { if (confirm('Delete all chat history from this browser?')) onClearAll() }} className="text-left text-xs text-muted-foreground hover:text-red-400">Clear all chats</button>}
+      {chats.length > 0 && <button onClick={async () => { if (await confirmAction({ title: 'Delete all chats?', message: `All ${chats.length} conversations will be removed from this browser. This cannot be undone.`, confirmLabel: 'Delete all' })) onClearAll() }} className="text-left text-xs text-muted-foreground hover:text-red-400">Clear all chats</button>}
       {onSettings && (
         <div className="mt-auto shrink-0 border-t border-border pt-3">
           <button type="button" onClick={onSettings} aria-current={settingsActive ? 'page' : undefined} className={cn('flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition', settingsActive ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}><Settings className="size-4" />Settings</button>

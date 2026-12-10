@@ -11,6 +11,7 @@ import { useDictation } from '@/lib/useDictation'
 import { Waveform } from '@/components/Waveform'
 import type { Msg } from '@/lib/chats'
 import { cn } from '@/lib/utils'
+import { confirmAction } from '@/lib/confirm'
 
 const STARTERS = ['Summarize my documents', 'What are the key numbers or dates?', 'List action items as a table I can download', 'Draw a flow diagram of the main process']
 
@@ -88,7 +89,8 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
   }
   const hist = useRef(-1) // position while stepping back through earlier messages (-1 = not browsing)
   /** Rewind the conversation to just before this message (it and everything after are removed) and put its text back in the box to edit or resend. */
-  function revert(i: number) {
+  async function revert(i: number) {
+    if (!(await confirmAction({ title: 'Revert the chat to here?', message: 'This message and every reply after it are removed. The text goes back in the box so you can edit it.', confirmLabel: 'Revert' }))) return
     if (busy) abort.current?.abort()
     const text = msgs[i].text
     setMsgs((m) => m.slice(0, i)); dirty.current = true; hist.current = -1
