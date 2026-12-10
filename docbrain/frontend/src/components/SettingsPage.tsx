@@ -1,6 +1,7 @@
-import { Activity as ActivityIcon, Brain, Check, Copy, Cpu, Eye, EyeOff, Gauge, KeyRound, Palette, Plug, Trash2 } from 'lucide-react'
+import { Activity as ActivityIcon, Brain, UserRound, Check, Copy, Cpu, Eye, EyeOff, Gauge, KeyRound, Palette, Plug, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { addKey, getSettings, listModels, patchKey, removeKey, revealKey, saveSettings, type ModelInfo, type Settings } from '@/api'
+import { AccountSection } from '@/components/AccountSection'
 import { ActivitySection } from '@/components/ActivitySection'
 import { AppearanceSection } from '@/components/AppearanceSection'
 import { McpSection } from '@/components/McpSection'
@@ -27,7 +28,7 @@ function KeyReveal({ id, hint }: { id: string; hint: string }) {
   )
 }
 
-type Sec = 'keys' | 'appearance' | 'usage' | 'model' | 'memory' | 'mcp' | 'activity'
+type Sec = 'keys' | 'appearance' | 'usage' | 'model' | 'memory' | 'mcp' | 'activity' | 'account'
 const SECTIONS: { id: Sec; label: string; hint: string; icon: typeof KeyRound }[] = [
   { id: 'keys', label: 'API keys', hint: 'OpenRouter tokens and failover', icon: KeyRound },
   { id: 'appearance', label: 'Appearance', hint: 'Themes, fonts, text size', icon: Palette },
@@ -36,12 +37,15 @@ const SECTIONS: { id: Sec; label: string; hint: string; icon: typeof KeyRound }[
   { id: 'memory', label: 'Memory', hint: 'What DocBrain has learned', icon: Brain },
   { id: 'mcp', label: 'MCP', hint: 'Connect other AI apps', icon: Plug },
   { id: 'activity', label: 'Data & activity', hint: 'Storage, usage tracking', icon: ActivityIcon },
+  { id: 'account', label: 'Account', hint: 'Who is signed in, sign out', icon: UserRound },
 ]
 
 export function SettingsPage() {
   const [sec, setSec] = useState<Sec>(() => (sessionStorage.getItem('settingsSection') as Sec) || 'keys')
   useEffect(() => { sessionStorage.setItem('settingsSection', sec) }, [sec])
   const [s, setS] = useState<Settings | null>(null)
+  const [hasAuth, setHasAuth] = useState(false) // the Account page only exists when this server has a sign-in
+  useEffect(() => { fetch('/api/whoami').then((r) => (r.ok ? r.json() : null)).then((w) => setHasAuth(!!w?.auth)).catch(() => {}) }, [])
   const [key, setKey] = useState('')
   const [label, setLabel] = useState('')
   const [showNew, setShowNew] = useState(false)
@@ -68,7 +72,7 @@ export function SettingsPage() {
       <nav aria-label="Settings sections" className="xl:sticky xl:top-0 xl:self-start">
         <h1 className="mb-3 text-2xl font-bold"><span className="gradient-text">Settings</span></h1>
         <ul className="flex gap-2 overflow-x-auto xl:flex-col xl:gap-1">
-          {SECTIONS.map((x) => (
+          {SECTIONS.filter((x) => x.id !== 'account' || hasAuth).map((x) => (
             <li key={x.id} className="shrink-0">
               <button type="button" onClick={() => setSec(x.id)} aria-current={sec === x.id ? 'page' : undefined}
                 className={cn('flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition', sec === x.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
@@ -131,6 +135,12 @@ export function SettingsPage() {
           <div className="glass space-y-4 rounded-2xl border border-border p-5">
             <div><h2 className="text-lg font-semibold">Data & activity</h2><p className="text-sm text-muted-foreground">What is stored here and how it has been used.</p></div>
             <ActivitySection settings={s} onSettings={setS} />
+          </div>
+        )}
+        {sec === 'account' && (
+          <div className="glass space-y-4 rounded-2xl border border-border p-5">
+            <div><h2 className="text-lg font-semibold">Account</h2><p className="text-sm text-muted-foreground">Who is signed in on this browser.</p></div>
+            <AccountSection />
           </div>
         )}
         {sec === 'usage' && (
