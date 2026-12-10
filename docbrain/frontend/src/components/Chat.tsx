@@ -1,7 +1,7 @@
 import { wantedFormats } from '@/lib/exportIntent'
 import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
-import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User } from 'lucide-react'
+import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
 import { ACCEPT, askStream, type Doc, type Folder, type Scope } from '@/api'
@@ -52,6 +52,8 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
 
   useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }) }, [msgs])
   useEffect(() => { if (pending) { onPendingUsed(); void send(pending) } }, [pending]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function cancelMic() { dict.cancel(); setQ(baseRef.current) } // discard what was dictated, keep what was typed before
 
   function toggleMic() {
     if (dict.active) { void dict.stop(); return }
@@ -157,34 +159,36 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       <div className="mx-auto w-full max-w-3xl pb-3 pl-3 pr-[calc(0.75rem+10px)] sm:pb-6 sm:pl-6 sm:pr-[calc(1.5rem+10px)]">
       <ScopePicker docs={docs} folders={folders} scope={scope} onChange={onScope} />
       {dict.error && <p role="alert" className="mb-1 text-xs text-red-400">{dict.error}</p>}
-      {dict.active && (
-        <div role="status" aria-live="polite" className="glass mb-2 flex items-center gap-3 rounded-xl border border-primary/50 px-3 py-2">
-          <span className="relative flex size-3"><span className="absolute inline-flex size-full animate-ping rounded-full bg-red-500 opacity-75" /><span className="relative inline-flex size-3 rounded-full bg-red-500" /></span>
-          <span className="text-xs font-medium">{dict.phase === 'finishing' ? 'Finishing…' : 'Listening - speak now'}</span>
-          <Waveform analyser={dict.analyser} className="h-7 min-w-0 flex-1" />
-          <span className="tabular-nums text-xs text-muted-foreground">{Math.floor(dict.seconds / 60)}:{String(dict.seconds % 60).padStart(2, '0')}</span>
-          <span className="hidden text-[10px] uppercase tracking-wide text-muted-foreground sm:inline">{dict.engine === 'whisper' ? 'local Whisper' : 'live'}</span>
-        </div>
-      )}
-      <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className={cn('glass mb-2 flex items-end gap-2 rounded-2xl border p-2 transition focus-within:border-primary', dict.active ? 'border-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_25%,transparent)]' : 'border-border')}>
+      <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className={cn('glass mb-2 flex flex-wrap items-end gap-2 rounded-2xl border p-2 transition focus-within:border-primary', dict.active ? 'border-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_25%,transparent)]' : 'border-border')}>
         <input ref={fileInput} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) onFiles(e.target.files); e.target.value = '' }} />
-        <button type="button" aria-label="Attach files" onClick={() => fileInput.current?.click()} className="grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"><Paperclip className="size-4" /></button>
+        {!dict.active && <button type="button" aria-label="Attach files" onClick={() => fileInput.current?.click()} className="grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"><Paperclip className="size-4" /></button>}
         <textarea
           ref={area} aria-label="Question" rows={1} value={q} placeholder={dict.active ? 'Listening…' : 'Ask about your data…'}
           onChange={(e) => setQ(e.target.value)}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); onFiles(e.clipboardData.files) } }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(q) } }}
-          className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
+          className={cn('max-h-40 min-h-9 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground', dict.active ? 'basis-full' : 'flex-1')}
         />
-        <button type="button" aria-label={dict.active ? 'Stop dictation' : 'Dictate with your voice'} aria-pressed={dict.active} disabled={busy || dict.phase === 'finishing'} onClick={toggleMic}
-          className={cn('relative grid size-9 place-items-center rounded-xl hover:bg-muted', dict.active ? 'bg-red-500/20 text-red-400' : 'text-muted-foreground hover:text-foreground')}>
-          {dict.active && <span className="absolute inset-0 animate-ping rounded-xl bg-red-500/30" />}
-          {dict.phase === 'finishing' ? <Loader2 className="relative size-4 animate-spin" /> : dict.active ? <Square className="relative size-4" /> : <Mic className="size-4" />}
-        </button>
-        {busy ? (
-          <button type="button" aria-label="Stop" onClick={() => abort.current?.abort()} className="grid size-9 place-items-center rounded-xl bg-muted hover:bg-border"><Square className="size-4" /></button>
+        {dict.active ? (
+          <div className="flex basis-full items-center gap-2" role="group" aria-label="Voice dictation">
+            <button type="button" aria-label="Cancel dictation" title="Cancel" onClick={cancelMic} className="grid size-9 shrink-0 place-items-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-4" /></button>
+            <div role="status" aria-live="polite" title={dict.engine === 'whisper' ? 'Transcribing with local Whisper' : 'Live transcription'} className="flex h-9 min-w-0 flex-1 items-center gap-3 rounded-full bg-muted/60 px-4">
+              <Waveform analyser={dict.analyser} bars={36} className="h-6 min-w-0 flex-1" />
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dict.phase === 'finishing' ? 'Finishing…' : `${Math.floor(dict.seconds / 60)}:${String(dict.seconds % 60).padStart(2, '0')}`}</span>
+            </div>
+            <button type="button" aria-label="Stop dictation" title="Done" disabled={dict.phase === 'finishing'} onClick={toggleMic} className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-60">
+              {dict.phase === 'finishing' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
+            </button>
+          </div>
         ) : (
-          <button type="submit" aria-label="Send" disabled={!q.trim()} className="grid size-9 place-items-center rounded-xl bg-primary text-white disabled:opacity-40"><ArrowUp className="size-4" /></button>
+          <>
+            <button type="button" aria-label="Dictate with your voice" disabled={busy} onClick={toggleMic} className="grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"><Mic className="size-4" /></button>
+            {busy ? (
+              <button type="button" aria-label="Stop" onClick={() => abort.current?.abort()} className="grid size-9 place-items-center rounded-xl bg-muted hover:bg-border"><Square className="size-4" /></button>
+            ) : (
+              <button type="submit" aria-label="Send" disabled={!q.trim()} className="grid size-9 place-items-center rounded-xl bg-primary text-white disabled:opacity-40"><ArrowUp className="size-4" /></button>
+            )}
+          </>
         )}
       </form>
       </div>
