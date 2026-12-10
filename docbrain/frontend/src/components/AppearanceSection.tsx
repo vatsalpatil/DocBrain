@@ -2,7 +2,11 @@ import { useState } from 'react'
 import { applyAppearance, DARK_THEMES, FONTS, LIGHT_THEMES, loadAppearance, SIZES, type Theme } from '@/lib/appearance'
 import { cn } from '@/lib/utils'
 
+const applyAmbient = (on: boolean) => { document.documentElement.dataset.ambient = on ? 'on' : 'off'; localStorage.setItem('ambient', on ? 'on' : 'off') }
+if (typeof document !== 'undefined') applyAmbient(localStorage.getItem('ambient') !== 'off')
+
 export function AppearanceSection() {
+  const [ambient, setAmbient] = useState(() => localStorage.getItem('ambient') !== 'off')
   const [a, setA] = useState(loadAppearance)
   const set = (patch: Partial<typeof a>) => setA((cur) => { const n = { ...cur, ...patch }; queueMicrotask(() => applyAppearance(n)); return n })
 
@@ -39,6 +43,10 @@ export function AppearanceSection() {
           ))}
         </div>
       </div>
+      <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3 text-sm">
+        <input type="checkbox" checked={ambient} onChange={(e) => { setAmbient(e.target.checked); applyAmbient(e.target.checked) }} className="size-4 accent-[var(--color-primary)]" />
+        <span><b>Animated background</b><span className="block text-xs text-muted-foreground">Slow, calm colour movement behind the app. Turn off to save battery.</span></span>
+      </label>
       <div>
         <p className="mb-1 text-xs text-muted-foreground">Text size</p>
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Text size">
