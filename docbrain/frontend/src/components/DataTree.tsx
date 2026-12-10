@@ -1,6 +1,6 @@
-import { Eye, ChevronDown, ChevronRight, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, Layers, Pencil, Trash2, Upload } from 'lucide-react'
-import { useMemo, useRef, useState } from 'react'
-import { ACCEPT, MAX_MB, createFolder, deleteDoc, deleteFolder, moveDoc, moveFolder, renameFolder, upload, type Doc, type Folder } from '@/api'
+import { Eye, ChevronDown, ChevronRight, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, Layers, Pencil, Trash2 } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { createFolder, deleteDoc, deleteFolder, moveDoc, moveFolder, renameFolder, upload, type Doc, type Folder } from '@/api'
 import { cn } from '@/lib/utils'
 
 type Props = {
@@ -10,9 +10,7 @@ type Props = {
 
 const DRAG = 'application/x-docbrain'
 
-export function Sidebar({ docs, folders, selected, folder, onSelect, onView, onFolder, onChange }: Props) {
-  const input = useRef<HTMLInputElement>(null)
-  const [busy, setBusy] = useState(false)
+export function DataTree({ docs, folders, selected, folder, onSelect, onView, onFolder, onChange }: Props) {
   const [errors, setErrors] = useState<string[]>([])
   const [open, setOpen] = useState<Set<number>>(new Set())
   const [editing, setEditing] = useState<{ id: number | 'new'; parent: number | null } | null>(null)
@@ -34,11 +32,11 @@ export function Sidebar({ docs, folders, selected, folder, onSelect, onView, onF
   const toggle = (id: number) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   async function handle(files: FileList | File[], target: number | null = folder) {
-    setBusy(true); setErrors([])
+    setErrors([])
     for (const f of Array.from(files)) {
       try { await upload(f, target) } catch (e) { setErrors((x) => [...x, `${f.name}: ${(e as Error).message.replace(`${f.name}: `, '')}`]) }
     }
-    setBusy(false); onChange()
+    onChange()
   }
 
   function drop(e: React.DragEvent, target: number | null) {
@@ -120,15 +118,7 @@ export function Sidebar({ docs, folders, selected, folder, onSelect, onView, onF
   const looseFiles = docs.filter((d) => d.folder_id == null)
 
   return (
-    <aside className="glass flex h-full w-full min-w-0 overflow-y-auto flex-col gap-3 border-r border-border p-4">
-      <h1 className="text-lg font-semibold"><span className="gradient-text">DocBrain</span></h1>
-      <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); handle(e.dataTransfer.files) }}
-        className="flex flex-col items-center gap-2 rounded-lg border-2 border-dashed border-border p-3 text-center text-xs text-muted-foreground">
-        <Upload className="size-5" />
-        <p>Drop files here · max {MAX_MB} MB<br />{folder == null ? 'Adding to: All documents' : `Adding to: ${folders.find((f) => f.id === folder)?.name}`}</p>
-        <input ref={input} type="file" multiple accept={ACCEPT} hidden onChange={(e) => { if (e.target.files) handle(e.target.files); e.target.value = '' }} />
-        <button disabled={busy} onClick={() => input.current?.click()} className="rounded-md border border-border bg-card px-3 py-1 text-sm text-foreground hover:bg-muted disabled:opacity-50">{busy ? 'Reading…' : 'Choose files'}</button>
-      </div>
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-col gap-2">
       {errors.map((e) => <p key={e} role="alert" className="text-xs text-red-400">{e}</p>)}
 
       <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -148,6 +138,6 @@ export function Sidebar({ docs, folders, selected, folder, onSelect, onView, onF
         {looseFiles.map((d) => fileRow(d, 0))}
         {!docs.length && !folders.length && <li className="px-2 text-sm text-muted-foreground">No documents yet.</li>}
       </ul>
-    </aside>
+    </div>
   )
 }

@@ -41,3 +41,10 @@ button, input, textarea, select { font-family: inherit; }
 .md th, .md td { border: 1px solid var(--color-border); padding: 0.25rem 0.5rem; }
 .md a { color: var(--color-accent); text-decoration: underline; }
 .md strong { color: var(--strong); }
+
+/* Architecture diagram + pipelines */
+.flow-dash { stroke-dasharray: 5 7; animation: dashmove 1.4s linear infinite; }
+@keyframes dashmove { to { stroke-dashoffset: -12; } }
+.pipe-glow { animation: pipemove 2.4s ease-in-out infinite; }
+@keyframes pipemove { from { left: -25%; } to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .flow-dash, .pipe-glow { animation: none; } .flow-dot { display: none; } }

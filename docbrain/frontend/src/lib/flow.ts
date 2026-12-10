@@ -3,12 +3,12 @@ export const DIAGRAMS = [
  {
   "id": "arch",
   "title": "Architecture - what talks to what",
-  "code": "flowchart LR\n  subgraph Browser[\"Browser - React, Vite, Tailwind\"]\n    UI[\"Dashboard, Chat, Viewer, Settings\"]\n  end\n  subgraph API[\"FastAPI backend\"]\n    UP[\"Upload and parse\"]\n    SR[\"Search - SQLite FTS5\"]\n    RT[\"Model router\"]\n    KP[\"Key pool and failover\"]\n    EX[\"Export - docx, pptx, pdf, xlsx\"]\n  end\n  subgraph Store[\"Local storage\"]\n    DB[(\"SQLite database\")]\n    FS[(\"Original files\")]\n    ST[(\"Settings and usage\")]\n  end\n  W[\"Whisper worker - audio and video\"]\n  OR[\"OpenRouter - AI models\"]\n  MCP[\"MCP server - for AI assistants\"]\n  UI -->|\"REST and streaming\"| API\n  UP --> W\n  UP --> DB\n  UP --> FS\n  SR --> DB\n  RT --> KP\n  KP --> OR\n  KP --> ST\n  MCP --> DB"
+  "code": "flowchart LR\n  subgraph Browser[\"Browser - React, Vite, Tailwind\"]\n    UI[\"Chat, Data sources, Viewer, Settings\"]\n  end\n  subgraph API[\"FastAPI backend\"]\n    UP[\"Upload and parse\"]\n    SR[\"Search - SQLite FTS5\"]\n    RT[\"Model router\"]\n    KP[\"Key pool and failover\"]\n    EX[\"Export - docx, pptx, pdf, xlsx\"]\n  end\n  subgraph Store[\"Local storage\"]\n    DB[(\"SQLite database\")]\n    FS[(\"Original files\")]\n    ST[(\"Settings and usage\")]\n  end\n  W[\"Whisper worker - audio and video\"]\n  OR[\"OpenRouter - AI models\"]\n  MCP[\"MCP server - for AI assistants\"]\n  UI -->|\"REST and streaming\"| API\n  UP --> W\n  UP --> DB\n  UP --> FS\n  SR --> DB\n  RT --> KP\n  KP --> OR\n  KP --> ST\n  MCP --> DB"
  },
  {
   "id": "ingest",
   "title": "Step flow 1 - from file to searchable knowledge",
-  "code": "flowchart TD\n  A[\"Drop, pick or paste a file\"] --> B{\"Under 50 MB and a supported type?\"}\n  B -- \"No\" --> X[\"Clear error message, nothing stored\"]\n  B -- \"Yes\" --> C[\"Detect the format\"]\n  C --> D[\"Extract text: PDF, Word, slides, sheets, JSON, images with OCR, audio and video with Whisper\"]\n  D --> E[\"Split into chunks and index with FTS5\"]\n  E --> F[\"Keep the original for the viewer\"]\n  F --> G[\"Shows in the folder tree and dashboard\"]"
+  "code": "flowchart TD\n  A[\"Drop, pick or paste a file\"] --> B{\"Under 50 MB and a supported type?\"}\n  B -- \"No\" --> X[\"Clear error message, nothing stored\"]\n  B -- \"Yes\" --> C[\"Detect the format\"]\n  C --> D[\"Extract text: PDF, Word, slides, sheets, JSON, images with OCR, audio and video with Whisper\"]\n  D --> E[\"Split into chunks and index with FTS5\"]\n  E --> F[\"Keep the original for the viewer\"]\n  F --> G[\"Shows in Data sources and in every answer\"]"
  },
  {
   "id": "ask",
@@ -21,7 +21,7 @@ export const STEPS = [
   "n": "1",
   "title": "Add your data",
   "text": "Drag and drop, choose files, paste, or record your voice. Files go into any folder you pick. Limit: 50 MB per file.",
-  "where": "Sidebar, drop zone, chat input"
+  "where": "Data sources tab, chat clip"
  },
  {
   "n": "2",
@@ -39,7 +39,7 @@ export const STEPS = [
   "n": "4",
   "title": "Organise",
   "text": "Nested folders with drag and drop, rename and delete. A folder can scope the chat so answers only use that project.",
-  "where": "Sidebar, /api/folders"
+  "where": "Data sources, /api/folders"
  },
  {
   "n": "5",
@@ -69,7 +69,7 @@ export const STEPS = [
   "n": "9",
   "title": "Track usage",
   "text": "The donut shows tokens or credit used versus remaining, per key, in real time. Set a budget to get a percentage even on uncapped keys.",
-  "where": "Dashboard, Settings"
+  "where": "Settings > Usage"
  },
  {
   "n": "10",

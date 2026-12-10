@@ -508,7 +508,8 @@ def test_router_unit_ranking():
     hard = router.classify("analyze deeply", [], 1000, 0)
     assert router.rank(CATALOGUE, hard, True)[0]["id"] == "acme/big-120b:free"
     only_paid = [m for m in CATALOGUE if not m["free"]]
-    assert router.rank(only_paid, need, True)[0]["id"] == "acme/paid-70b"  # relaxes free-only rather than returning nothing
+    assert [m["id"] for m in router.rank(only_paid, need, True)] == ["openrouter/free"]  # free-only never falls back to paid
+    assert router.rank(only_paid, need, False)[0]["id"] == "acme/paid-70b"
 
 
 # ---------- viewer / previewer ----------
@@ -600,3 +601,22 @@ def test_token_budget_and_usage_reset(client):
     assert client.post("/api/usage/reset").json() == {"ok": True}
     assert client.get("/api/usage").json()["total_tokens"] == 0
     assert client.get("/api/usage").json()["token_budget"] == 50000  # budget survives a reset
+
+
+def test_reveal_key_only_for_existing_key_and_not_cached(client):
+    kid = client.post("/api/keys", json={"label": "r", "key": "sk-or-reveal-1234"}).json()["keys"][-1]["id"]
+    r = client.get(f"/api/keys/{kid}/reveal")
+    assert r.status_code == 200 and r.json() == {"key": "sk-or-reveal-1234"} and r.headers["cache-control"] == "no-store"
+    assert "sk-or-reveal-1234" not in json.dumps(client.get("/api/settings").json())  # the list itself stays masked
+    assert client.get("/api/keys/nope/reveal").status_code == 404
+
+
+def test_chat_scoped_to_single_file(client, tmp_path, monkeypatch):
+    from app import ai
+    for n in ("one.csv", "two.csv"):
+        (tmp_path / n).write_text("a,b\nlapis,1\n"); up(client, tmp_path / n)
+    did = next(d["id"] for d in client.get("/api/documents").json() if d["name"] == "two.csv")
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["ok"]}))
+    r = client.post("/api/ask/stream", json={"question": "lapis", "doc_id": did})
+    assert _events(r)[0]["sources"] == ["two.csv"]

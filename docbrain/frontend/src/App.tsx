@@ -1,21 +1,26 @@
-import { LayoutDashboard, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
+import { Database, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { listDocs, listFolders, upload, type Doc, type Folder } from '@/api'
+import { createFolder, listDocs, listFolders, upload, type Doc, type Folder } from '@/api'
 import { Chat } from '@/components/Chat'
-import { Dashboard } from '@/components/Dashboard'
+import { ChatHistory } from '@/components/ChatHistory'
+import { CHAT_FOLDER, DataSources } from '@/components/DataSources'
 import { SettingsPage } from '@/components/SettingsPage'
 import { HowItWorks } from '@/components/HowItWorks'
 import { Viewer } from '@/components/Viewer'
-import { Sidebar } from '@/components/Sidebar'
 import { cn } from '@/lib/utils'
 import { fmt, useUsage } from '@/lib/useUsage'
+import { useChats } from '@/lib/chats'
+
+type Tab = 'chat' | 'data' | 'flow' | 'settings'
 
 export default function App() {
   const [docs, setDocs] = useState<Doc[]>([])
   const [folders, setFolders] = useState<Folder[]>([])
   const [folder, setFolder] = useState<number | null>(null)
+  const [scopeDoc, setScopeDoc] = useState<number | null>(null)
+  const [chatFolder, setChatFolder] = useState<number | null>(null) // chat scope is separate from the Data sources browsing folder; default is all documents
   const [selected, setSelected] = useState<number | null>(null)
-  const [tab, setTab] = useState<'dashboard' | 'chat' | 'flow' | 'settings'>('dashboard')
+  const [tab, setTab] = useState<Tab>('chat')
   const [dragging, setDragging] = useState(false)
   const [notes, setNotes] = useState<{ id: number; text: string; bad?: boolean }[]>([])
   const [menu, setMenu] = useState(false)
@@ -34,6 +39,8 @@ export default function App() {
   }
   const [viewing, setViewing] = useState<number | null>(null)
   const [pending, setPending] = useState<string | null>(null)
+  const hist = useChats()
+  const ask = (q: string) => { hist.newChat(); setPending(q); setTab('chat') }
 
   const usage = useUsage(5000)
   const live = usage?.keys.filter((k) => k.enabled && !k.exhausted).length
@@ -45,17 +52,26 @@ export default function App() {
   }), [])
   useEffect(() => { refresh() }, [refresh])
 
-  async function addFiles(files: FileList | File[]) {
-    for (const f of Array.from(files)) {
+  /** Imports files. Files attached in the chat go to the "Chat uploads" folder so they show up in Data sources too. */
+  async function addFiles(files: FileList | File[], from: 'chat' | 'import' = 'import') {
+    const list = Array.from(files) // copy now: the input's FileList is live and is emptied when the input resets
+    let target = folder
+    if (from === 'chat') {
+      try {
+        const fs = await listFolders()
+        target = fs.find((f) => f.name === CHAT_FOLDER && f.parent_id == null)?.id ?? ((await createFolder(CHAT_FOLDER, null)) as Folder).id
+      } catch { target = folder }
+    }
+    for (const f of list) {
       const id = Date.now() + Math.random()
-      try { await upload(f, folder); setNotes((n) => [...n, { id, text: `Added ${f.name}` }]) }
+      try { await upload(f, target); setNotes((n) => [...n, { id, text: from === 'chat' ? `Added ${f.name} to ${CHAT_FOLDER}` : `Added ${f.name}` }]) }
       catch (e) { setNotes((n) => [...n, { id, text: `${f.name}: ${(e as Error).message.replace(`${f.name}: `, '')}`, bad: true }]) }
       setTimeout(() => setNotes((n) => n.filter((x) => x.id !== id)), 5000)
     }
     refresh()
   }
 
-  const tabBtn = (id: 'dashboard' | 'chat' | 'flow' | 'settings', label: string, icon: React.ReactNode) => (
+  const tabBtn = (id: Tab, label: string, icon: React.ReactNode) => (
     <button onClick={() => setTab(id)} className={cn('flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition', tab === id ? 'bg-primary text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>{icon}{label}</button>
   )
 
@@ -64,7 +80,8 @@ export default function App() {
       {menu && <div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => setMenu(false)} />}
       <div style={{ ['--sw' as string]: `${collapsed ? 0 : sw}px` }}
         className={cn('fixed inset-y-0 left-0 z-30 w-72 max-w-[85vw] transition-transform md:relative md:w-[var(--sw)] md:max-w-none md:translate-x-0 md:shrink-0', menu ? 'translate-x-0' : '-translate-x-full', collapsed && 'md:overflow-hidden')}>
-        <Sidebar docs={docs} folders={folders} selected={selected} folder={folder} onSelect={(i) => { setSelected(i); setMenu(false) }} onView={setViewing} onFolder={(f) => { setFolder(f); setMenu(false) }} onChange={refresh} />
+        <ChatHistory chats={hist.chats} activeId={hist.activeId} showActive={tab === 'chat'} onSelect={(id) => { hist.setActiveId(id); setTab('chat'); setMenu(false) }}
+          onNew={() => { hist.newChat(); setTab('chat'); setMenu(false) }} onDelete={hist.remove} onRename={hist.rename} onClearAll={hist.clearAll} />
         {!collapsed && (
           <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar (double-click to reset)" tabIndex={0} onPointerDown={startDrag}
             onDoubleClick={() => setSw(288)} onKeyDown={(e) => { if (e.key === 'ArrowLeft') setSw((w) => clampW(w - 16)); if (e.key === 'ArrowRight') setSw((w) => clampW(w + 16)) }}
@@ -81,25 +98,26 @@ export default function App() {
         </div>
         <div className="flex flex-wrap items-center gap-1">
           <button aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} title={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed((c) => !c)} className="hidden size-8 place-items-center rounded-md hover:bg-muted md:grid">{collapsed ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}</button>
-          <button aria-label="Open files menu" onClick={() => setMenu(true)} className="grid size-8 place-items-center rounded-md hover:bg-muted md:hidden"><Menu className="size-5" /></button>
-          {tabBtn('dashboard', 'Dashboard', <LayoutDashboard className="size-4" />)}
+          <button aria-label="Open chat history" onClick={() => setMenu(true)} className="grid size-8 place-items-center rounded-md hover:bg-muted md:hidden"><Menu className="size-5" /></button>
           {tabBtn('chat', 'Chat', <MessageSquare className="size-4" />)}
+          {tabBtn('data', 'Data sources', <Database className="size-4" />)}
           {tabBtn('flow', 'How it works', <Workflow className="size-4" />)}
           <span className="flex-1" />
           {usage && usage.keys.length > 0 && (
-            <button onClick={() => setTab('settings')} title="Open usage in Settings" className="glass flex items-center gap-2 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:text-foreground">
+            <button onClick={() => { sessionStorage.setItem('settingsSection', 'usage'); setTab('settings') }} title="Open usage in Settings" className="glass flex items-center gap-2 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:text-foreground">
               <span className={cn('size-2 rounded-full', live ? 'bg-green-400' : 'bg-amber-400')} />{fmt(usage.total_tokens)} tokens · {live}/{usage.keys.length} keys ready
             </button>
           )}
           {tabBtn('settings', 'Settings', <Settings className="size-4" />)}
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
-          {tab === 'settings' ? <SettingsPage /> : tab === 'flow' ? <HowItWorks onGo={setTab} /> : tab === 'dashboard'
-            ? <Dashboard docs={docs} selected={selected} onView={setViewing} onAsk={(q) => { setPending(q); setTab('chat') }} />
-            : <Chat hasDocs={docs.length > 0} folderId={folder} folderName={folders.find((f) => f.id === folder)?.name ?? null} onClearFolder={() => setFolder(null)} pending={pending} onPendingUsed={() => setPending(null)} onFiles={addFiles} />}
+          {tab === 'settings' ? <SettingsPage />
+            : tab === 'flow' ? <HowItWorks onGo={setTab} />
+            : tab === 'data' ? <DataSources docs={docs} folders={folders} folder={folder} selected={selected} onFolder={setFolder} onSelect={setSelected} onView={setViewing} onChange={refresh} onFiles={(f) => addFiles(f)} onAsk={ask} />
+            : <Chat key={hist.activeId} initial={hist.chats.find((c) => c.id === hist.activeId)?.msgs ?? []} onSave={(m) => hist.save(hist.activeId, m)} hasDocs={docs.length > 0} docs={docs} folders={folders} folderId={folders.some((f) => f.id === chatFolder) ? chatFolder : null} docId={docs.some((d) => d.id === scopeDoc) ? scopeDoc : null} onScope={(f, d) => { setChatFolder(f); setScopeDoc(d) }} pending={pending} onPendingUsed={() => setPending(null)} onFiles={(f) => addFiles(f, 'chat')} />}
         </div>
       </main>
-      {viewing != null && <Viewer id={viewing} onClose={() => setViewing(null)} onAsk={(q) => { setPending(q); setTab('chat') }} />}
+      {viewing != null && <Viewer id={viewing} onClose={() => setViewing(null)} onAsk={ask} />}
     </div>
   )
 }

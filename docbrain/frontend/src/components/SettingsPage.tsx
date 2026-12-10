@@ -1,11 +1,28 @@
-import { Cpu, Gauge, KeyRound, Palette, Trash2 } from 'lucide-react'
+import { Check, Copy, Cpu, Eye, EyeOff, Gauge, KeyRound, Palette, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { addKey, getSettings, listModels, patchKey, removeKey, saveSettings, type ModelInfo, type Settings } from '@/api'
+import { addKey, getSettings, listModels, patchKey, removeKey, revealKey, saveSettings, type ModelInfo, type Settings } from '@/api'
 import { AppearanceSection } from '@/components/AppearanceSection'
 import { UsagePanel } from '@/components/UsagePanel'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
+
+/** One stored key. Masked by default; Show fetches the full key from the local backend and hides it again after 30 s. */
+function KeyReveal({ id, hint }: { id: string; hint: string }) {
+  const [full, setFull] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => { if (full == null) return; const t = window.setTimeout(() => setFull(null), 30000); return () => window.clearTimeout(t) }, [full])
+  async function toggle() { if (full != null) return setFull(null); try { setErr(''); setFull((await revealKey(id)).key) } catch (e) { setErr((e as Error).message) } }
+  return (
+    <span className="flex min-w-0 items-center gap-1.5">
+      <code className={full != null ? 'min-w-0 select-all break-all rounded bg-background/70 px-1.5 py-0.5 text-xs' : 'text-xs text-muted-foreground'}>{full ?? hint}</code>
+      <button type="button" onClick={toggle} aria-pressed={full != null} aria-label={full != null ? 'Hide key' : 'Show key'} title={full != null ? 'Hide key' : 'Show key'} className="shrink-0 text-muted-foreground hover:text-foreground">{full != null ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button>
+      {full != null && <button type="button" aria-label="Copy key" title="Copy key" onClick={() => { navigator.clipboard?.writeText(full); setCopied(true); window.setTimeout(() => setCopied(false), 1500) }} className="shrink-0 text-muted-foreground hover:text-foreground">{copied ? <Check className="size-4 text-green-400" /> : <Copy className="size-4" />}</button>}
+      {err && <span role="alert" className="text-xs text-red-400">{err}</span>}
+    </span>
+  )
+}
 
 type Sec = 'keys' | 'appearance' | 'usage' | 'model'
 const SECTIONS: { id: Sec; label: string; hint: string; icon: typeof KeyRound }[] = [
@@ -21,6 +38,7 @@ export function SettingsPage() {
   const [s, setS] = useState<Settings | null>(null)
   const [key, setKey] = useState('')
   const [label, setLabel] = useState('')
+  const [showNew, setShowNew] = useState(false)
   const [model, setModel] = useState('')
   const [filter, setFilter] = useState('')
   const [msg, setMsg] = useState('')
@@ -66,7 +84,7 @@ export function SettingsPage() {
             {s?.keys.map((k, i) => (
               <li key={k.id} className="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm">
                 <span className="w-5 text-xs text-muted-foreground">{i + 1}</span>
-                <span className="min-w-0 flex-1 truncate">{k.label} <span className="text-xs text-muted-foreground">{k.hint}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate">{k.label}</span><KeyReveal id={k.id} hint={k.hint} /></span>
                 {k.exhausted && <span className="rounded-full bg-amber-500/15 px-2 text-xs text-amber-300">resting</span>}
                 <label className="flex items-center gap-1.5 text-xs"><input type="checkbox" checked={k.enabled} onChange={(e) => guard(() => patchKey(k.id, { enabled: e.target.checked }))} />Enabled</label>
                 <button aria-label={`Remove ${k.label}`} onClick={() => guard(() => removeKey(k.id), 'Key removed.')} className="text-muted-foreground hover:text-red-400"><Trash2 className="size-4" /></button>
@@ -76,7 +94,10 @@ export function SettingsPage() {
           </ul>
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (key.trim()) guard(() => addKey(key, label), 'Key added.').then(() => { setKey(''); setLabel('') }) }}>
             <Input aria-label="Key label" className="w-32" placeholder="Label" value={label} onChange={(e) => setLabel(e.target.value)} />
-            <Input aria-label="API token" type="password" autoComplete="off" placeholder="sk-or-..." value={key} onChange={(e) => setKey(e.target.value)} />
+            <div className="relative flex-1">
+              <Input aria-label="API token" type={showNew ? 'text' : 'password'} autoComplete="off" spellCheck={false} placeholder="sk-or-..." value={key} onChange={(e) => setKey(e.target.value)} className="pr-9" />
+              <button type="button" aria-label={showNew ? 'Hide token' : 'Show token'} aria-pressed={showNew} onClick={() => setShowNew((v) => !v)} className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground">{showNew ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button>
+            </div>
             <Button type="submit" disabled={!key.trim()}>Add key</Button>
           </form>
         </section>

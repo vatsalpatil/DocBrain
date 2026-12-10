@@ -7,7 +7,7 @@ These diagrams are also shown in the app, on the **How it works** tab.
 ```mermaid
 flowchart LR
   subgraph Browser["Browser - React, Vite, Tailwind"]
-    UI["Dashboard, Chat, Viewer, Settings"]
+    UI["Chat, Data sources, Viewer, Settings"]
   end
   subgraph API["FastAPI backend"]
     UP["Upload and parse"]
@@ -45,7 +45,7 @@ flowchart TD
   C --> D["Extract text: PDF, Word, slides, sheets, JSON, images with OCR, audio and video with Whisper"]
   D --> E["Split into chunks and index with FTS5"]
   E --> F["Keep the original for the viewer"]
-  F --> G["Shows in the folder tree and dashboard"]
+  F --> G["Shows in Data sources and in every answer"]
 ```
 
 ## Step flow 2 - from question to streamed answer
@@ -77,13 +77,13 @@ sequenceDiagram
 
 | # | Step | What happens | Where |
 |---|---|---|---|
-| 1 | **Add your data** | Drag and drop, choose files, paste, or record your voice. Files go into any folder you pick. Limit: 50 MB per file. | Sidebar, drop zone, chat input |
+| 1 | **Add your data** | Drag and drop, choose files, paste, or record your voice. Files go into any folder you pick. Limit: 50 MB per file. | Data sources tab, chat clip |
 | 2 | **Read every format** | Each file type has its own reader: PDF, Word, PowerPoint, Excel and CSV, JSON, text, images (OCR), and audio or video (Whisper speech-to-text in a separate process). | backend/app/parsers.py |
 | 3 | **Index it** | Text is split into chunks and stored in SQLite with full-text search (FTS5), so lookups take milliseconds and nothing leaves your computer. | backend/app/store.py |
-| 4 | **Organise** | Nested folders with drag and drop, rename and delete. A folder can scope the chat so answers only use that project. | Sidebar, /api/folders |
+| 4 | **Organise** | Nested folders with drag and drop, rename and delete. A folder can scope the chat so answers only use that project. | Data sources, /api/folders |
 | 5 | **See the original** | The viewer plays video and audio, shows PDFs and images, renders CSV and Excel as tables, slides as cards, and formats JSON and text. | Viewer, /api/documents/{id}/file |
 | 6 | **Ask questions** | Your question finds the best matching chunks (the sources). Only those are sent to the AI, which keeps answers grounded and cheap. | /api/ask/stream |
 | 7 | **Pick the right model** | The router checks if the question needs vision, a long context or deeper analysis, then ranks free and paid models. If a model or key is rate-limited it fails over to the next one. | backend/app/router.py, ai.py |
 | 8 | **Get rich answers** | Answers stream live as Markdown with tables, KPI cards, charts, flow diagrams and downloadable files (docx, pptx, pdf, xlsx, md, txt). | Chat, Rich.tsx, /api/export |
-| 9 | **Track usage** | The donut shows tokens or credit used versus remaining, per key, in real time. Set a budget to get a percentage even on uncapped keys. | Dashboard, Settings |
+| 9 | **Track usage** | The donut shows tokens or credit used versus remaining, per key, in real time. Set a budget to get a percentage even on uncapped keys. | Settings > Usage |
 | 10 | **Use it from other tools** | An MCP server exposes search, list, ask, insights and ingest so AI assistants can use your documents directly. | backend/mcp_server.py |

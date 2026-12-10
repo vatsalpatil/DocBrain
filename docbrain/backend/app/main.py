@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import tempfile
@@ -125,7 +126,9 @@ def patch_doc(doc_id: int, body: DocPatch):
     return {"ok": True}
 
 
-def _scope(folder_id: int | None):
+def _scope(folder_id: int | None, doc_id: int | None = None):
+    if doc_id is not None:  # one chosen file wins over a folder
+        return [doc_id] if store.get_doc(doc_id) else []
     return None if folder_id is None else store.doc_ids_in(folder_id)
 
 
@@ -138,12 +141,13 @@ class Ask(BaseModel):
     question: str
     history: list[dict] = []
     folder_id: int | None = None
+    doc_id: int | None = None
 
 
 @app.post("/api/ask")
 def ask(body: Ask):
     try:
-        return ai.answer(body.question, store.search(body.question, 5, _scope(body.folder_id)), body.history)
+        return ai.answer(body.question, store.search(body.question, 5, _scope(body.folder_id, body.doc_id)), body.history)
     except Exception as e:
         raise HTTPException(502, ai.describe_error(e))
 
@@ -205,6 +209,15 @@ def add_key(body: KeyIn):
         raise HTTPException(422, "That does not look like an API token.")
     settings.add_key(body.label, body.key)
     return settings.public()
+
+
+@app.get("/api/keys/{kid}/reveal")
+def reveal_key(kid: str):
+    """Full key, for the Show button in Settings. Only reachable from this computer (CORS allows just the local UI) and never cached."""
+    k = next((k for k in settings.all_keys() if k["id"] == kid), None)
+    if not k:
+        raise HTTPException(404, "Key not found")
+    return Response(json.dumps({"key": k["key"]}), media_type="application/json", headers={"Cache-Control": "no-store"})
 
 
 @app.patch("/api/keys/{kid}")
@@ -282,8 +295,8 @@ def ask_stream(body: Ask):
     """Server-sent events: one `sources` event, many `token` events, then `done` (or `error`)."""
     import json
 
-    scope = _scope(body.folder_id)
-    hits = store.search(body.question, 5, scope)
+    scope = _scope(body.folder_id, body.doc_id)
+    hits = store.search(body.question, 4, scope)
     images = _images_for(body.question, hits, scope)
 
     def gen():

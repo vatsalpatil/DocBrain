@@ -1,46 +1,43 @@
+import { ScopePicker } from '@/components/ScopePicker'
 import { ArrowUp, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
-import { ACCEPT, askStream, transcribe } from '@/api'
-import { useRecorder } from '@/lib/useRecorder'
+import { ACCEPT, askStream, type Doc, type Folder } from '@/api'
+import { useDictation } from '@/lib/useDictation'
+import { Waveform } from '@/components/Waveform'
+import type { Msg } from '@/lib/chats'
 import { cn } from '@/lib/utils'
-
-type Msg = { role: 'user' | 'assistant'; text: string; sources?: string[]; model?: string | null; reason?: string | null; key?: string | null; skipped?: number; images?: number; tokens?: number | null; switched?: number; error?: boolean }
 
 const STARTERS = ['Summarize my documents', 'What are the key numbers or dates?', 'List action items as a table I can download', 'Draw a flow diagram of the main process']
 
-type Props = { hasDocs: boolean; folderId: number | null; folderName: string | null; onClearFolder: () => void; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => void }
+type Props = { initial: Msg[]; onSave: (m: Msg[]) => void; hasDocs: boolean; docs: Doc[]; folders: Folder[]; folderId: number | null; docId: number | null; onScope: (folder: number | null, docId: number | null) => void; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => void }
 
-export function Chat({ hasDocs, folderId, folderName, onClearFolder, pending, onPendingUsed, onFiles }: Props) {
-  const [msgs, setMsgs] = useState<Msg[]>([])
+export function Chat({ initial, onSave, hasDocs, docs, folders, folderId, docId, onScope, pending, onPendingUsed, onFiles }: Props) {
+  const [msgs, setMsgs] = useState<Msg[]>(initial)
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const { recording, seconds, start, stop } = useRecorder()
-  const [transcribing, setTranscribing] = useState(false)
-  const [micError, setMicError] = useState('')
+  const baseRef = useRef('')
+  const dict = useDictation((t) => setQ(`${baseRef.current}${baseRef.current && t ? ' ' : ''}${t}`))
+  const area = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => { const a = area.current; if (a) { a.style.height = 'auto'; a.style.height = `${Math.min(a.scrollHeight, 160)}px` } }, [q])
   const abort = useRef<AbortController | null>(null)
   const msgsRef = useRef<Msg[]>([])
   msgsRef.current = msgs
+  const saveRef = useRef(onSave)
+  saveRef.current = onSave
+  const dirty = useRef(false) // only chats you actually typed in are saved (opening one must not reorder the list)
+  useEffect(() => { if (dirty.current && !busy) saveRef.current(msgs) }, [msgs, busy])
+  useEffect(() => () => { abort.current?.abort(); if (dirty.current) saveRef.current(msgsRef.current) }, [])
 
   useEffect(() => { end.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' }) }, [msgs])
   useEffect(() => { if (pending) { onPendingUsed(); void send(pending) } }, [pending]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function toggleMic() {
-    setMicError('')
-    if (!recording) {
-      try { await start() } catch (e) { setMicError((e as Error).message) }
-      return
-    }
-    const blob = await stop()
-    if (blob.size < 1000) return setMicError('Nothing was recorded.')
-    setTranscribing(true)
-    try {
-      const { text } = await transcribe(blob)
-      if (text) setQ((v) => (v ? v + ' ' : '') + text); else setMicError('No speech detected.')
-    } catch (e) { setMicError((e as Error).message) }
-    setTranscribing(false)
+  function toggleMic() {
+    if (dict.active) { void dict.stop(); return }
+    baseRef.current = q.trim()
+    void dict.start()
   }
 
   const patchLast = (f: (m: Msg) => Msg) => setMsgs((m) => [...m.slice(0, -1), f(m[m.length - 1])])
@@ -48,8 +45,9 @@ export function Chat({ hasDocs, folderId, folderName, onClearFolder, pending, on
   async function send(text: string) {
     const question = text.trim()
     if (!question || busy) return
+    dict.cancel()
     const history = msgsRef.current.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
-    setQ(''); setBusy(true)
+    setQ(''); setBusy(true); dirty.current = true
     setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
     const ctl = (abort.current = new AbortController())
     try {
@@ -58,7 +56,7 @@ export function Chat({ hasDocs, folderId, folderName, onClearFolder, pending, on
         else if (e.type === 'token') patchLast((m) => ({ ...m, text: m.text + e.text }))
         else if (e.type === 'done') { patchLast((m) => ({ ...m, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images })); window.dispatchEvent(new Event('usage-changed')) }
         else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
-      }, ctl.signal, folderId)
+      }, ctl.signal, folderId, docId)
     } catch (err) {
       if ((err as Error).name !== 'AbortError') patchLast((m) => ({ ...m, text: (err as Error).message, error: true }))
     }
@@ -72,7 +70,7 @@ export function Chat({ hasDocs, folderId, folderName, onClearFolder, pending, on
           <div className="flex flex-col items-center gap-4 pt-16 text-center">
             <div className="grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-primary to-accent"><Sparkles className="size-6 text-white" /></div>
             <h2 className="text-2xl font-semibold"><span className="gradient-text">Ask your data anything</span></h2>
-            <p className="max-w-md text-sm text-muted-foreground">{hasDocs ? 'Answers are grounded in your uploaded files, with sources.' : 'Upload a file in the sidebar first, then ask questions about it.'}</p>
+            <p className="max-w-md text-sm text-muted-foreground">{hasDocs ? 'Answers are grounded in your uploaded files, with sources.' : 'Add a file in the Data sources tab (or attach one here), then ask questions about it.'}</p>
             {hasDocs && (
               <div className="mt-2 grid w-full gap-2 sm:grid-cols-2">
                 {STARTERS.map((s) => (
@@ -115,25 +113,31 @@ export function Chat({ hasDocs, folderId, folderName, onClearFolder, pending, on
         })}
         <div ref={end} />
       </div>
-      {folderName && (
-        <p className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">Searching only in <b className="text-foreground">{folderName}</b>
-          <button onClick={onClearFolder} className="rounded-full border border-border px-2 hover:text-foreground">search all documents</button></p>
+      <ScopePicker docs={docs} folders={folders} folder={folderId} docId={docId} onPick={onScope} />
+      {dict.error && <p role="alert" className="mb-1 text-xs text-red-400">{dict.error}</p>}
+      {dict.active && (
+        <div role="status" aria-live="polite" className="glass mb-2 flex items-center gap-3 rounded-xl border border-primary/50 px-3 py-2">
+          <span className="relative flex size-3"><span className="absolute inline-flex size-full animate-ping rounded-full bg-red-500 opacity-75" /><span className="relative inline-flex size-3 rounded-full bg-red-500" /></span>
+          <span className="text-xs font-medium">{dict.phase === 'finishing' ? 'Finishing…' : 'Listening - speak now'}</span>
+          <Waveform analyser={dict.analyser} className="h-7 min-w-0 flex-1" />
+          <span className="tabular-nums text-xs text-muted-foreground">{Math.floor(dict.seconds / 60)}:{String(dict.seconds % 60).padStart(2, '0')}</span>
+          <span className="hidden text-[10px] uppercase tracking-wide text-muted-foreground sm:inline">{dict.engine === 'whisper' ? 'local Whisper' : 'live'}</span>
+        </div>
       )}
-      {micError && <p role="alert" className="mb-1 text-xs text-red-400">{micError}</p>}
-      {recording && <p role="status" className="mb-1 flex items-center gap-2 text-xs text-red-300"><span className="size-2 animate-pulse rounded-full bg-red-500" />Recording {seconds}s - click the mic again to stop</p>}
-      <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className="glass mb-2 flex items-end gap-2 rounded-2xl border border-border p-2 focus-within:border-primary">
+      <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className={cn('glass mb-2 flex items-end gap-2 rounded-2xl border p-2 transition focus-within:border-primary', dict.active ? 'border-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_25%,transparent)]' : 'border-border')}>
         <input ref={fileInput} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) onFiles(e.target.files); e.target.value = '' }} />
         <button type="button" aria-label="Attach files" onClick={() => fileInput.current?.click()} className="grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"><Paperclip className="size-4" /></button>
         <textarea
-          aria-label="Question" rows={1} value={q} placeholder="Ask about your data…"
+          ref={area} aria-label="Question" rows={1} value={q} placeholder={dict.active ? 'Listening…' : 'Ask about your data…'}
           onChange={(e) => setQ(e.target.value)}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); onFiles(e.clipboardData.files) } }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(q) } }}
           className="max-h-40 min-h-9 flex-1 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground"
         />
-        <button type="button" aria-label={recording ? 'Stop recording' : 'Record voice'} disabled={transcribing || busy} onClick={toggleMic}
-          className={cn('grid size-9 place-items-center rounded-xl hover:bg-muted', recording ? 'bg-red-500/20 text-red-400' : 'text-muted-foreground hover:text-foreground')}>
-          {transcribing ? <Loader2 className="size-4 animate-spin" /> : recording ? <Square className="size-4" /> : <Mic className="size-4" />}
+        <button type="button" aria-label={dict.active ? 'Stop dictation' : 'Dictate with your voice'} aria-pressed={dict.active} disabled={busy || dict.phase === 'finishing'} onClick={toggleMic}
+          className={cn('relative grid size-9 place-items-center rounded-xl hover:bg-muted', dict.active ? 'bg-red-500/20 text-red-400' : 'text-muted-foreground hover:text-foreground')}>
+          {dict.active && <span className="absolute inset-0 animate-ping rounded-xl bg-red-500/30" />}
+          {dict.phase === 'finishing' ? <Loader2 className="relative size-4 animate-spin" /> : dict.active ? <Square className="relative size-4" /> : <Mic className="size-4" />}
         </button>
         {busy ? (
           <button type="button" aria-label="Stop" onClick={() => abort.current?.abort()} className="grid size-9 place-items-center rounded-xl bg-muted hover:bg-border"><Square className="size-4" /></button>

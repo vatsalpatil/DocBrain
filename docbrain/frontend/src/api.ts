@@ -47,6 +47,7 @@ export const addKey = (key: string, label: string) =>
   fetch('/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, label }) }).then(j<Settings>)
 export const patchKey = (id: string, body: { enabled?: boolean; label?: string }) =>
   fetch(`/api/keys/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(j<Settings>)
+export const revealKey = (id: string) => fetch(`/api/keys/${id}/reveal`).then(j<{ key: string }>)
 export const removeKey = (id: string) => fetch(`/api/keys/${id}`, { method: 'DELETE' }).then(j<Settings>)
 
 export type KeyUsage = {
@@ -75,10 +76,11 @@ export async function askStream(
   onEvent: (e: StreamEvent) => void,
   signal?: AbortSignal,
   folderId: number | null = null,
+  docId: number | null = null,
 ) {
   const r = await fetch('/api/ask/stream', {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, history, folder_id: folderId }),
+    body: JSON.stringify({ question, history, folder_id: folderId, doc_id: docId }),
   })
   if (!r.ok || !r.body) throw new Error(`Request failed (${r.status})`)
   const reader = r.body.getReader()

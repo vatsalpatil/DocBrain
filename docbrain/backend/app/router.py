@@ -14,6 +14,7 @@ COMPLEX = re.compile(
 VISION = re.compile(
     r"\b(images?|photos?|pictures?|screenshots?|logos?|scans?|scanned|handwrit\w+|jpe?g|png|look at|what('s| is) (in|on) )\b", re.I)
 BIG = ("ultra", "pro", "large", "opus", "sonnet", "max", "reason", "think", "r1", "gpt-5", "gpt-4.1", "super")
+REASONING = ("reason", "think", "r1")  # these spend many hidden tokens before answering
 SMALL = ("mini", "nano", "lite", "lightning", "flash", "haiku", "small", "tiny", "instant")
 
 
@@ -42,8 +43,16 @@ def wants_images(question: str) -> bool:
     return bool(VISION.search(question))
 
 
+def _reasons(m: dict) -> bool:
+    return any(k in (m["id"] + " " + m.get("name", "")).lower() for k in REASONING)
+
+
 def rank(models: list[dict], need: dict, prefer_free: bool = True, limit: int = 5) -> list[dict]:
-    """Ordered shortlist [{'id', 'reason'}]. Relaxes constraints (context, then free-only) rather than returning nothing."""
+    """Ordered shortlist [{'id', 'reason'}], best first.
+
+    prefer_free=True means free models ONLY (never silently falls back to a paid one). Efficiency matters: non-reasoning models
+    are preferred, and quick lookups get a small fast model rather than the biggest one, so far fewer tokens are spent.
+    """
     def ok(m, free_only, ctx):
         if need["vision"] and "image" not in (m.get("input") or []):
             return False
@@ -51,17 +60,19 @@ def rank(models: list[dict], need: dict, prefer_free: bool = True, limit: int = 
             return False
         return not ctx or (m.get("context") or 0) >= need["tokens"] * 1.5
 
+    steps = ((True, True), (True, False)) if prefer_free else ((False, True), (False, False))
     pool = []
-    for free_only, ctx in ((prefer_free, True), (prefer_free, False), (False, True), (False, False)):
+    for free_only, ctx in steps:
         pool = [m for m in models if ok(m, free_only, ctx)]
         if pool:
             break
     if need["complex"] or need["vision"]:
-        pool.sort(key=lambda m: (-strength(m), -(m.get("context") or 0)))
+        # strong enough, but past ~70B the extra size is not worth the cost
+        pool.sort(key=lambda m: (-(min(strength(m), math.log2(70) + 1.5) - 1.5 * _reasons(m)), -(m.get("context") or 0)))
         why = "complex question" if need["complex"] else "image question"
     else:
-        target = math.log2(30)  # quick lookups: a capable but fast mid-size model is plenty
-        pool.sort(key=lambda m: (abs(strength(m) - target), -(m.get("context") or 0)))
+        target = math.log2(12)  # quick lookups: a small, fast, non-reasoning model is plenty
+        pool.sort(key=lambda m: (abs(strength(m) - target) + 2.5 * _reasons(m), -(m.get("context") or 0)))
         why = "quick lookup"
     notes = []
     if need["vision"]:
@@ -71,5 +82,5 @@ def rank(models: list[dict], need: dict, prefer_free: bool = True, limit: int = 
     reason = ", ".join([why] + notes)
     out = [{"id": m["id"], "reason": reason + (" (free)" if m.get("free") else "")} for m in pool[:limit]]
     if prefer_free and not need["vision"] and not any(o["id"] == "openrouter/free" for o in out):
-        out.append({"id": "openrouter/free", "reason": "last-resort free router"})
+        out.append({"id": "openrouter/free", "reason": "free router (fallback)"})
     return out

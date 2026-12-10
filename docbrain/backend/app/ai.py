@@ -4,6 +4,8 @@ import io
 import json as _json
 import time
 
+import re
+
 import httpx
 
 from . import router, settings
@@ -13,22 +15,40 @@ KEY_URL = "https://openrouter.ai/api/v1/key"
 # status -> seconds to rest that key before trying it first again
 COOLDOWN = {429: 120, 402: 3600, 401: 3600, 403: 3600}
 
-FORMAT_RULES = (
-    "Answer using only the provided document excerpts and cite file names. If they do not contain the answer, say so. "
-    "Format answers as clean markdown: headings, bullet lists, and GitHub tables for any comparison or tabular data. "
-    "When a process, workflow, hierarchy or relationship is asked for (or clearly helps), include a diagram as a fenced "
-    "```mermaid block (flowchart TD, sequenceDiagram, etc.; ALWAYS wrap every node label in double quotes, e.g. A[\"printf(x)\"] --> B{\"x > 0?\"}; keep diagrams under 15 nodes). "
-    "When the user asks for a file, report, export or download, put the full file content in a fenced block whose info "
-    "string is file:<filename.ext> (ext one of md, txt, csv, json, html), e.g. ```file:report.md. "
-    "For headline numbers, emit a KPI row as a fenced ```kpi block containing a JSON array like "
-    '[{"label":"Total revenue","value":"$12.4k","delta":"+8%","note":"vs last month"}] (2-6 items; delta/note optional). '
-    "For trends, comparisons or distributions, emit a chart as a fenced ```chart block containing JSON like "
-    '{"type":"bar","title":"Sales by city","xKey":"city","yKeys":["sales"],"data":[{"city":"Surat","sales":120}]} '
-    "(type is bar, line, area, pie or donut; data values must be real numbers taken from the excerpts, at most 30 rows; "
-    "valid JSON only, no comments). Combine these with a short written explanation and a table when useful, like an analyst's report. "
-    "Never invent data that is not in the excerpts."
+# Kept short on purpose: this is sent with every question, so every word costs tokens.
+FORMAT_BASE = (
+    "Answer only from the document excerpts and cite file names in [brackets]. If they do not contain the answer, say so. "
+    "Be concise: no preamble, no repetition. Use markdown (short bullets; GitHub tables for tabular data)."
 )
+FORMAT_RICH = (
+    " For a process or relationship add a ```mermaid diagram (flowchart TD or sequenceDiagram; wrap EVERY node label in double quotes, "
+    "e.g. A[\"printf(x)\"] --> B{\"x > 0?\"}; under 15 nodes). For a requested file or export put its full content in a block "
+    "```file:<name.ext> (md, txt, csv, json or html). For headline numbers add a ```kpi block with a JSON array like "
+    '[{"label":"Total","value":"$12.4k","delta":"+8%"}] (2-6 items). For trends or comparisons add a ```chart block with JSON like '
+    '{"type":"bar","title":"Sales","xKey":"city","yKeys":["sales"],"data":[{"city":"Surat","sales":120}]} '
+    "(type bar, line, area, pie or donut; real numbers from the excerpts, at most 30 rows, valid JSON only). Never invent data."
+)
+FORMAT_RULES = FORMAT_BASE + FORMAT_RICH  # full set, kept for callers that want everything
+RICH_WANTED = re.compile(r"\b(chart|graph|plot|kpis?|diagram|flow(chart)?|process|workflow|file|download|export|report|table|breakdown|trend|compare|comparison|analy[sz]e|analysis|dashboard|metrics?|visuali[sz]e)\b", re.I)
+# token budget: excerpts, chat history and the answer are all capped
+MAX_HIT_CHARS, MAX_CTX_CHARS, MAX_HISTORY, MAX_HIST_CHARS = 1500, 6000, 4, 500
+MAX_TOKENS_QUICK, MAX_TOKENS_RICH = 600, 1800
 
+
+def needs_rich(question: str) -> bool:
+    return bool(RICH_WANTED.search(question)) or len(question) > 220
+
+
+def _context(hits: list[dict]) -> str:
+    parts, used = [], 0
+    for h in hits:
+        t = h["text"][:MAX_HIT_CHARS]
+        if used + len(t) > MAX_CTX_CHARS:
+            t = t[:max(0, MAX_CTX_CHARS - used)]
+        if not t:
+            break
+        parts.append(f'[{h["name"]}]\n{t}'); used += len(t)
+    return "\n\n".join(parts)
 
 
 class NoKeys(Exception):
@@ -36,10 +56,10 @@ class NoKeys(Exception):
 
 
 def _messages(question, hits, history=None):
-    ctx = "\n\n".join(f'[{h["name"]}]\n{h["text"]}' for h in hits)
-    msgs = [{"role": "system", "content": FORMAT_RULES}]
-    msgs += [m for m in (history or [])[-6:] if m.get("role") in ("user", "assistant")]
-    msgs.append({"role": "user", "content": f"Excerpts:\n{ctx}\n\nQuestion: {question}"})
+    msgs = [{"role": "system", "content": FORMAT_BASE + (FORMAT_RICH if needs_rich(question) else "")}]
+    for m in [m for m in (history or []) if m.get("role") in ("user", "assistant")][-MAX_HISTORY:]:
+        msgs.append({"role": m["role"], "content": str(m.get("content", ""))[:MAX_HIST_CHARS]})
+    msgs.append({"role": "user", "content": f"Excerpts:\n{_context(hits)}\n\nQuestion: {question}"})
     return msgs
 
 
@@ -141,7 +161,9 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
             usage = {}
             try:
                 with httpx.stream("POST", URL, timeout=120, headers={"Authorization": f"Bearer {k['key']}"},
-                                  json={"model": choice["id"], "stream": True, "usage": {"include": True}, "messages": msgs}) as r:
+                                  json={"model": choice["id"], "stream": True, "usage": {"include": True}, "messages": msgs,
+                                        "max_tokens": MAX_TOKENS_RICH if needs_rich(question) else MAX_TOKENS_QUICK, "temperature": 0.2,
+                                        "reasoning": {"effort": "low"}}) as r:
                     if r.status_code >= 400:
                         r.read()
                         r.raise_for_status()
