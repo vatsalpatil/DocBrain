@@ -1,5 +1,8 @@
 # Voice Insights – AI cross-platform workflow
 
+> **Looking for DocBrain** (chat with your files, MCP, web search)? It lives in [`docbrain/`](docbrain/README.md). Quick start: `git clone` this repo, then `cd docbrain && python run.py`.
+
+
 Live-style pipeline that combines several AI platforms, each doing what it is best at:
 
 | Stage | Tool | Fallback |

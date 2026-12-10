@@ -1,0 +1,11 @@
+# One command, no Python or Node needed:  docker compose up --build   then open http://localhost:8000
+services:
+  docbrain:
+    build: .
+    ports: ["8000:8000"]
+    volumes: ["docbrain-data:/data"]   # database, uploads, keys: kept between restarts
+    environment:
+      # DOCBRAIN_PASSWORD: choose-a-password   # uncomment to require a sign-in (use this on any shared or public machine)
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+volumes:
+  docbrain-data:

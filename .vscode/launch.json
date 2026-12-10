@@ -1,0 +1,7 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    { "name": "DocBrain: backend only (main.py)", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/docbrain/backend/app/main.py", "console": "integratedTerminal" },
+    { "name": "DocBrain: everything (run.py)", "type": "debugpy", "request": "launch", "program": "${workspaceFolder}/docbrain/run.py", "console": "integratedTerminal" }
+  ]
+}

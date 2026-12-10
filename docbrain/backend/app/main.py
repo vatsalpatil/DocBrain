@@ -1,3 +1,22 @@
+"""DocBrain API. Run it from your editor's Run button (or `python app/main.py`), or start everything with `python run.py` in the docbrain folder."""
+if __name__ == "__main__":  # direct run: the Run (play) button in VS Code, PyCharm, or `python backend/app/main.py` from anywhere
+    import os
+    import sys
+
+    _backend = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    sys.path.insert(0, _backend)
+    os.chdir(_backend)  # so docbrain.db, uploads/ and settings.json live in the backend folder, whatever the terminal's folder is
+    _dist = os.path.join(os.path.dirname(_backend), "frontend", "dist")
+    if "DOCBRAIN_STATIC" not in os.environ and os.path.isdir(_dist):
+        os.environ["DOCBRAIN_STATIC"] = _dist  # a built website is served from the same port
+    import uvicorn
+
+    _host, _port = os.getenv("HOST", "127.0.0.1"), int(os.getenv("PORT", "8000"))
+    print(f"\nDocBrain API on http://localhost:{_port}  (docs: /docs, MCP: /mcp)")
+    print("Website: " + (f"http://localhost:{_port}" if "DOCBRAIN_STATIC" in os.environ else "not built yet. For the full app run `python run.py` in the docbrain folder (or `npm run build` in frontend).") + "\n")
+    uvicorn.run("app.main:app", host=_host, port=_port)
+    raise SystemExit
+
 import json
 import os
 import re
