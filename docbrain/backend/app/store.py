@@ -96,24 +96,53 @@ def understand(q: str, c=None) -> tuple[list[str], dict[str, str]]:
     return keep + list(fixes.values()), fixes
 
 
+def _name_words(name: str) -> set[str]:
+    return {w for w in re.split(r"[^a-z0-9]+", name.lower()) if w}
+
+
 def search(q: str, limit=5, doc_ids: list[int] | None = None):
+    """Full-text hits first; then chunks of files whose NAME matches the question (a sales_2026.csv answers "sales report" even if the
+    cells never say "sales"). Files are ranked by how many question words their name shares."""
     terms_list, _ = understand(q)
-    terms = " OR ".join(f'"{w}"' for w in dict.fromkeys(terms_list) if w)
-    if not terms:
+    words = [w for w in dict.fromkeys(terms_list) if w]
+    if not words:
         return []
-    scope = ""
-    args: list = [terms]
+    if doc_ids is not None and not doc_ids:
+        return []
+    scope, args = "", []
     if doc_ids is not None:
-        if not doc_ids:
-            return []
         scope = f" AND d.id IN ({','.join('?' * len(doc_ids))})"
-        args += list(doc_ids)
+        args = list(doc_ids)
+    match = " OR ".join(f'"{w}"' for w in words)
     with conn() as c:
-        rows = c.execute(
+        rows = [dict(r) for r in c.execute(
             "SELECT d.id doc_id, d.name, d.kind, snippet(chunks,0,'[',']','…',24) snippet, c.text "
             f"FROM chunks c JOIN docs d ON d.id=c.doc_id WHERE chunks MATCH ?{scope} ORDER BY rank LIMIT ?",
-            (*args, limit)).fetchall()
-    return [dict(r) for r in rows]
+            (match, *args, limit)).fetchall()]
+        if len(rows) < limit:
+            have = {(r["doc_id"], r["text"]) for r in rows}
+            pre = {w[:4] for w in words if len(w) >= 3}
+            named = []
+            for d in c.execute(f"SELECT id, name, kind FROM docs d WHERE 1=1{scope}", args).fetchall():
+                score = sum(1 for nw in _name_words(d["name"]) if any(nw.startswith(p) or p.startswith(nw[:4]) for p in pre if len(nw) >= 3))
+                if score:
+                    named.append((score, d))
+            for _, d in sorted(named, key=lambda x: -x[0]):
+                for ch in c.execute("SELECT text FROM chunks WHERE doc_id=? LIMIT 2", (d["id"],)).fetchall():
+                    if (d["id"], ch["text"]) not in have and len(rows) < limit:
+                        rows.append({"doc_id": d["id"], "name": d["name"], "kind": d["kind"], "snippet": ch["text"][:160], "text": ch["text"]}); have.add((d["id"], ch["text"]))
+    return rows
+
+
+def sample(doc_ids: list[int], limit=4):
+    """The opening content of each chosen file. Used when the user explicitly picked files/folders but no word matched:
+    their choice is the context, so let the model look at it rather than answering 'nothing found'."""
+    if not doc_ids:
+        return []
+    with conn() as c:
+        rows = c.execute(f"SELECT d.id doc_id, d.name, d.kind, c.text FROM docs d JOIN chunks c ON c.doc_id=d.id WHERE d.id IN ({','.join('?' * len(doc_ids))}) "
+                         "AND c.rowid IN (SELECT MIN(rowid) FROM chunks GROUP BY doc_id) ORDER BY d.name LIMIT ?", (*doc_ids, limit)).fetchall()
+    return [{**dict(r), "snippet": r["text"][:160]} for r in rows]
 
 
 def get_doc(did: int):

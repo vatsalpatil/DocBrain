@@ -739,3 +739,18 @@ def test_model_ranking_is_stable_for_ties():
     need = router.classify("hi", [], 100, 0)
     a = [m["id"] for m in router.rank(twins, need, True)]
     assert a == [m["id"] for m in router.rank(list(reversed(twins)), need, True)]
+
+
+def test_file_name_matches_question_and_chosen_files_are_used_even_without_word_match(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "sales_2026.csv"; p.write_text("month | city | units\nJan | Surat | 42\nFeb | Delhi | 38\n"); r = up(client, p).json()
+    q = tmp_path / "notes.txt"; q.write_text("Quarterly planning notes about hiring."); up(client, q)
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["Jan 42 [sales_2026.csv]"]}))
+    # 1) the words "sales report" are only in the file NAME, not its cells
+    ev = _ask(client, "show me the sales report")
+    assert "couldn't find" not in "".join(e.get("text", "") for e in ev) and "sales_2026.csv" in ev[0]["sources"]
+    # 2) explicit choice of a file: even a question with no matching word goes to the model with that file's content
+    ev = client.post("/api/ask/stream", json={"question": "what is the total", "history": [], "doc_ids": [r["id"]]})
+    out = _events(ev)
+    assert out[0]["sources"] == ["sales_2026.csv"] and "couldn't find" not in "".join(e.get("text", "") for e in out)
