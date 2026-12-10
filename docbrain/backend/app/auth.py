@@ -35,6 +35,18 @@ def password() -> str | None:
     return os.getenv("DOCBRAIN_PASSWORD") or None
 
 
+def username() -> str | None:
+    """Optional: when DOCBRAIN_USER is set the sign-in form asks for that user id as well as the password."""
+    return os.getenv("DOCBRAIN_USER") or None
+
+
+def creds_ok(user: str, pw: str) -> bool:
+    p, u = password(), username()
+    if not p:
+        return True
+    return hmac.compare_digest(pw.encode(), p.encode()) and (not u or hmac.compare_digest(user.strip().lower().encode(), u.lower().encode()))
+
+
 def base_url(request: Request) -> str:
     proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
     host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
@@ -64,7 +76,7 @@ def _save(d: dict):
 
 
 def _session_value(pw: str) -> str:
-    return hmac.new(pw.encode(), b"docbrain-browser-session", hashlib.sha256).hexdigest()
+    return hmac.new((pw + "|" + (username() or "")).encode(), b"docbrain-browser-session", hashlib.sha256).hexdigest()
 
 
 def is_authorized(request: Request) -> bool:
@@ -84,10 +96,10 @@ def is_authorized(request: Request) -> bool:
         return bool(t and t["exp"] > time.time())
     if auth.lower().startswith("basic "):
         try:
-            given = base64.b64decode(auth[6:]).decode().partition(":")[2]
+            who, _, given = base64.b64decode(auth[6:]).decode().partition(":")
         except Exception:
-            given = ""
-        return hmac.compare_digest(given.encode(), pw.encode())
+            who, given = "", ""
+        return creds_ok(who, given)
     return False
 
 
@@ -110,15 +122,15 @@ PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name=
 main{width:min(92vw,380px);background:#14141f;border:1px solid #2a2a3c;border-radius:18px;padding:28px;box-shadow:0 20px 60px #0008}
 .logo{width:44px;height:44px;border-radius:12px;background:linear-gradient(135deg,#7c6cf6,#22d3ee);margin-bottom:14px}
 h1{font-size:20px;margin:0 0 4px}p{margin:0 0 16px;color:#9a9ab0;font-size:13.5px}
-input[type=password]{width:100%;padding:11px 12px;border-radius:10px;border:1px solid #33334a;background:#0e0e18;color:inherit;font:inherit;outline:none}
-input[type=password]:focus{border-color:#7c6cf6}button{width:100%;margin-top:12px;padding:11px;border:0;border-radius:10px;background:#7c6cf6;color:#fff;font:600 15px system-ui;cursor:pointer}
+input[type=text],input[type=password]{width:100%;margin-bottom:10px;padding:11px 12px;border-radius:10px;border:1px solid #33334a;background:#0e0e18;color:inherit;font:inherit;outline:none}
+input[type=text]:focus,input[type=password]:focus{border-color:#7c6cf6}button{width:100%;margin-top:12px;padding:11px;border:0;border-radius:10px;background:#7c6cf6;color:#fff;font:600 15px system-ui;cursor:pointer}
 button:hover{background:#8b7dff}.err{color:#ff7b7b;font-size:13px;margin:10px 0 0}.app{background:#0e0e18;border:1px solid #2a2a3c;border-radius:10px;padding:9px 12px;margin-bottom:14px;font-size:13px;color:#c8c8dc;word-break:break-all}
 </style></head><body><main><div class="logo"></div><h1>@@title@@</h1><p>@@sub@@</p>@@app@@<form method="post" action="@@action@@">@@hidden@@
-<input type="password" name="password" placeholder="Password" autocomplete="current-password" autofocus required><button type="submit">@@button@@</button>@@err@@</form></main></body></html>"""
+@@userfield@@<input type="password" name="password" placeholder="Password" autocomplete="current-password" required><button type="submit">@@button@@</button>@@err@@</form></main></body></html>"""
 
 
 def _page(title: str, sub: str, action: str, hidden: str = "", button: str = "Sign in", err: str = "", app: str = "", status: int = 200) -> HTMLResponse:
-    body = PAGE
+    body = PAGE.replace("@@userfield@@", '<input type="text" name="username" placeholder="User ID" autocomplete="username" autofocus required>' if username() else "")
     for k, v in {"title": html.escape(title), "sub": html.escape(sub), "action": html.escape(action, quote=True), "hidden": hidden, "button": html.escape(button),
                  "err": f'<p class="err" role="alert">{html.escape(err)}</p>' if err else "", "app": app}.items():
         body = body.replace(f"@@{k}@@", v)
@@ -131,16 +143,16 @@ def _safe_next(n: str) -> str:
 
 @router.get("/login")
 def login_page(next: str = "/"):
-    return _page("Sign in to DocBrain", "Enter the password to open your documents.", "/login?" + urlencode({"next": _safe_next(next)}))
+    return _page("Sign in to DocBrain", "Enter your user ID and password to open your documents." if username() else "Enter the password to open your documents.", "/login?" + urlencode({"next": _safe_next(next)}))
 
 
 @router.post("/login")
 async def login_submit(request: Request, next: str = "/"):
     form = await request.form()
     pw = password()
-    if pw and not hmac.compare_digest(str(form.get("password", "")).encode(), pw.encode()):
+    if pw and not creds_ok(str(form.get("username", "")), str(form.get("password", ""))):
         time.sleep(1)  # slows down guessing
-        return _page("Sign in to DocBrain", "Enter the password to open your documents.", "/login?" + urlencode({"next": _safe_next(next)}), err="That password is not right.", status=401)
+        return _page("Sign in to DocBrain", "Enter your user ID and password to open your documents." if username() else "Enter the password to open your documents.", "/login?" + urlencode({"next": _safe_next(next)}), err="That user ID or password is not right." if username() else "That password is not right.", status=401)
     r = RedirectResponse(_safe_next(next), status_code=303)
     if pw:
         r.set_cookie(COOKIE, _session_value(pw), max_age=30 * 24 * 3600, httponly=True, samesite="lax", secure=base_url(request).startswith("https"))
@@ -220,9 +232,9 @@ async def authorize_submit(request: Request):
     if not client or not q.get("code_challenge"):
         return HTMLResponse("Unknown app or redirect address.", status_code=400)
     pw = password()
-    if pw and not hmac.compare_digest(q.get("password", "").encode(), pw.encode()):
+    if pw and not creds_ok(q.get("username", ""), q.get("password", "")):
         time.sleep(1)
-        return _authorize_page(q, client, "That password is not right.", 401)
+        return _authorize_page(q, client, "That user ID or password is not right." if username() else "That password is not right.", 401)
     code = secrets.token_urlsafe(32)
     _codes[code] = {"client_id": q["client_id"], "redirect_uri": q["redirect_uri"], "challenge": q["code_challenge"], "exp": time.time() + CODE_TTL}
     for k in [k for k, v in _codes.items() if v["exp"] < time.time()]:

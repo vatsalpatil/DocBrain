@@ -900,3 +900,28 @@ def test_login_page_and_oauth_connection_for_mcp(tmp_path, monkeypatch):
         assert _rpc(c, "tools/list", None, {"Authorization": "Bearer made-up"}).status_code == 401
         new = c.post("/oauth/token", data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"], "client_id": cid}).json()
         assert new["access_token"] != tok["access_token"]
+
+
+def test_user_id_and_password_login_and_public_demo_protection(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DB", str(tmp_path / "u.db"))
+    monkeypatch.setenv("DOCBRAIN_SETTINGS", str(tmp_path / "s.json"))
+    monkeypatch.setenv("DOCBRAIN_PASSWORD", "test-pass-only"); monkeypatch.setenv("DOCBRAIN_USER", "admin")
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    import base64 as b64
+    c = TestClient(main.app, follow_redirects=False)
+    assert "User ID" in c.get("/login").text
+    assert c.post("/login", data={"username": "admin", "password": "wrong"}).status_code == 401
+    assert c.post("/login", data={"username": "someone", "password": "test-pass-only"}).status_code == 401
+    assert c.post("/login", data={"username": "Admin", "password": "test-pass-only"}).status_code == 303   # user id is not case sensitive
+    assert c.get("/api/documents").status_code == 200
+    c.cookies.clear()
+    good = {"Authorization": "Basic " + b64.b64encode(b"admin:test-pass-only").decode()}
+    assert c.get("/api/documents", headers=good).status_code == 200
+    assert c.get("/api/documents", headers={"Authorization": "Basic " + b64.b64encode(b"bob:test-pass-only").decode()}).status_code == 401
+    # demo mode: keys cannot be revealed or changed, data cannot be deleted
+    monkeypatch.setenv("DOCBRAIN_DEMO", "1")
+    assert c.post("/api/keys", json={"key": "sk-or-abcdefgh", "label": "x"}, headers=good).status_code == 403
+    assert c.get("/api/keys/abc/reveal", headers=good).status_code == 403
+    assert c.put("/api/settings", json={"memory": False}, headers=good).status_code == 403
+    assert c.delete("/api/documents/1", headers=good).status_code == 403
+    assert c.get("/api/settings", headers=good).status_code == 200

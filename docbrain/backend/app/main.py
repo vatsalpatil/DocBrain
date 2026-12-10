@@ -24,7 +24,7 @@ import tempfile
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 import shutil
@@ -49,6 +49,18 @@ app.include_router(auth.router)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
 
 
+def _demo_blocked(request: Request) -> bool:
+    """DOCBRAIN_DEMO=1 (a public demo others can sign in to): nobody can read or change the API keys, change settings, or delete data."""
+    if not os.getenv("DOCBRAIN_DEMO"):
+        return False
+    path, m = request.scope["path"], request.method
+    if path.startswith("/api/keys"):
+        return m != "GET" or path.endswith("/reveal")
+    if path == "/api/settings":
+        return m == "PUT"
+    return m == "DELETE" and path.startswith(("/api/documents", "/api/folders", "/api/memory", "/api/activity"))
+
+
 @app.middleware("http")
 async def require_password(request: Request, call_next):
     """Optional sign-in for a public server (see app/auth.py). Unset DOCBRAIN_PASSWORD = open, for local use."""
@@ -59,6 +71,8 @@ async def require_password(request: Request, call_next):
         return Response("The MCP endpoint is switched off in DocBrain settings.", status_code=403)
     if not auth.is_authorized(request) and not any(path.startswith(x) for x in auth.OPEN_PATHS):
         return auth.reject(request)
+    if _demo_blocked(request):
+        return JSONResponse({"detail": "This is disabled in the public demo."}, status_code=403)
     return await call_next(request)
 
 

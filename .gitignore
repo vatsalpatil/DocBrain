@@ -5,3 +5,4 @@ docbrain/samples/bulk_data/
 *.log
 docbrain/video/work/
 docbrain/video/out/
+docbrain/video/voice_samples/

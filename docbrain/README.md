@@ -78,7 +78,7 @@ Set `OPENROUTER_API_KEY` (and optionally `OPENROUTER_MODEL`, default `openrouter
 [OpenRouter](https://openrouter.ai). Without a key, chat returns the best matching passages, so the app works free/offline.
 
 ## Hosting it for other people
-Build with the `Dockerfile` (or `nixpacks.toml`, which is what Dokploy uses), mount a volume at `/data`, and set `DOCBRAIN_PASSWORD`. The web app, the API and
+Build with the `Dockerfile` (or `nixpacks.toml`, which is what Dokploy uses), mount a volume at `/data`, and set `DOCBRAIN_PASSWORD` (optionally `DOCBRAIN_USER` to also ask for a user ID, and `DOCBRAIN_DEMO=1` for a public demo where nobody can see or change the API keys, change settings or delete data). The web app, the API and
 `https://<your-host>/mcp` then run on one port behind a sign-in page; MCP apps that support OAuth open that page in the browser and finish connecting after you
 enter the password. Scripts can send `Authorization: Bearer <password>` instead.
 
