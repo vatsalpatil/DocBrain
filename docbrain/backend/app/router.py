@@ -68,11 +68,11 @@ def rank(models: list[dict], need: dict, prefer_free: bool = True, limit: int = 
             break
     if need["complex"] or need["vision"]:
         # strong enough, but past ~70B the extra size is not worth the cost
-        pool.sort(key=lambda m: (-(min(strength(m), math.log2(70) + 1.5) - 1.5 * _reasons(m)), -(m.get("context") or 0)))
+        pool.sort(key=lambda m: (-(min(strength(m), math.log2(70) + 1.5) - 1.5 * _reasons(m)), -(m.get("context") or 0), m["id"]))
         why = "complex question" if need["complex"] else "image question"
     else:
         target = math.log2(12)  # quick lookups: a small, fast, non-reasoning model is plenty
-        pool.sort(key=lambda m: (abs(strength(m) - target) + 2.5 * _reasons(m), -(m.get("context") or 0)))
+        pool.sort(key=lambda m: (abs(strength(m) - target) + 2.5 * _reasons(m), -(m.get("context") or 0), m["id"]))
         why = "quick lookup"
     notes = []
     if need["vision"]:

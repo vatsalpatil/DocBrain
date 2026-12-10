@@ -716,3 +716,26 @@ def test_rare_lookalike_word_is_not_treated_as_a_typo(client, tmp_path):
     p = tmp_path / "w.txt"; p.write_text("Neha is weaker on frontend skills."); up(client, p)
     assert store.understand("weather in Paris")[1] == {}
     assert store.search("weather in Paris tomorrow", 3) == []
+
+
+def test_requests_are_deterministic_and_share_one_prompt(client, tmp_path, monkeypatch):
+    _setup_ai(client, tmp_path, monkeypatch)
+    _ask(client, "what is lapis?")
+    call = CALLS[0]
+    assert call["temperature"] == 0 and call["seed"] == 7 and call["top_p"] == 1
+    assert "ONLY the document excerpts" in call["messages"][0]["content"] and "language of the question" in call["messages"][0]["content"]
+
+
+def test_think_blocks_are_stripped_even_when_tags_are_split():
+    from app.ai import _NoThink
+    f = _NoThink()
+    pieces = ["Hel", "lo <thi", "nk>secret rea", "soning</th", "ink>\nWorld", " <", "b>x"]
+    assert "".join(f.feed(p) for p in pieces) + f.flush() == "Hello World <b>x"
+
+
+def test_model_ranking_is_stable_for_ties():
+    from app import router
+    twins = [{"id": f"x/m{i}-12b:free", "free": True, "context": 8000, "input": ["text"]} for i in (3, 1, 2)]
+    need = router.classify("hi", [], 100, 0)
+    a = [m["id"] for m in router.rank(twins, need, True)]
+    assert a == [m["id"] for m in router.rank(list(reversed(twins)), need, True)]

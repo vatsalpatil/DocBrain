@@ -1,7 +1,7 @@
 import { wantedFormats } from '@/lib/exportIntent'
 import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
-import { ArrowUp, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User } from 'lucide-react'
+import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
 import { ACCEPT, askStream, type Doc, type Folder, type Scope } from '@/api'
@@ -13,6 +13,23 @@ import { cn } from '@/lib/utils'
 const STARTERS = ['Summarize my documents', 'What are the key numbers or dates?', 'List action items as a table I can download', 'Draw a flow diagram of the main process']
 
 type Props = { initial: Msg[]; onSave: (m: Msg[]) => void; hasDocs: boolean; recent: number[]; docs: Doc[]; folders: Folder[]; scope: Scope; onScope: (s: Scope) => void; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => void }
+
+/** Copies text (with a fallback for pages where the clipboard API is unavailable) and shows a tick for a moment. */
+function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
+  const [done, setDone] = useState(false)
+  async function copy() {
+    try { await navigator.clipboard.writeText(text) } catch {
+      const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0'
+      document.body.append(t); t.select(); document.execCommand('copy'); t.remove()
+    }
+    setDone(true); window.setTimeout(() => setDone(false), 1500)
+  }
+  return (
+    <button type="button" aria-label={done ? 'Copied' : label} title={done ? 'Copied' : label} onClick={copy} className={cn('grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground', className)}>
+      {done ? <Check className="size-3.5 text-green-400" /> : <Copy className="size-3.5" />}
+    </button>
+  )
+}
 
 export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, onScope, pending, onPendingUsed, onFiles }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>(initial)
@@ -104,7 +121,8 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
         {msgs.map((m, i) => {
           const last = i === msgs.length - 1
           return m.role === 'user' ? (
-            <div key={i} className="flex justify-end gap-3">
+            <div key={i} className="group flex items-start justify-end gap-2">
+              <CopyButton text={m.text} label="Copy your message" className="mt-2 opacity-0 transition focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100" />
               <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-sm text-primary-foreground">{m.text}</div>
               <div className="grid size-8 shrink-0 place-items-center rounded-full bg-muted"><User className="size-4" /></div>
             </div>
@@ -125,7 +143,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
                 {!!m.text && !m.error && !(busy && last) && (() => { const f = wantedFormats(msgs[i - 1]?.text ?? ''); return f ? <ExportBar content={m.text} formats={f} /> : null })()}
                 {!!m.text && !(busy && last) && (
                   <div className="flex flex-wrap items-center gap-3">
-                    <button aria-label="Copy answer" onClick={() => navigator.clipboard?.writeText(m.text)} className="text-muted-foreground hover:text-foreground"><Copy className="size-3.5" /></button>
+                    <CopyButton text={m.text} label="Copy answer" />
                   </div>
                 )}
               </div>

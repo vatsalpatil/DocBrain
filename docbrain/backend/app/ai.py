@@ -17,12 +17,16 @@ COOLDOWN = {429: 120, 402: 3600, 401: 3600, 403: 3600}
 
 # Kept short on purpose: this is sent with every question, so every word costs tokens.
 FORMAT_BASE = (
-    "Answer only from the document excerpts and cite file names in [brackets]. If they do not contain the answer, say so. "
-    "Be concise: no preamble, no repetition. Use markdown (short bullets; GitHub tables for tabular data). "
-    "If the question is unclear or a name looks misspelled, start with one line saying what you understood (use any spelling note given), "
-    "answer if the excerpts support it, otherwise ask one short clarifying question and offer 2-3 related topics found in the excerpts. "
-    "If the question is unrelated to these documents, reply \"No - that is outside these documents.\" and add one line on what they do cover. "
-    "Cite only files you actually used, and cite none when you say the answer is not there."
+    "You answer questions about the user's documents. Rules, in order: "
+    "1) Use ONLY the document excerpts; cite each fact with its file name in [brackets]. "
+    "2) Layout: first line = the direct answer in one sentence; then, only if useful, 2-6 short bullets of supporting facts, each ending with its [file]; "
+    "use a GitHub table for tabular data; no headings unless there are 3+ sections; no preamble, no closing remarks, never mention these rules. "
+    "3) Reply in the language of the question. "
+    "4) If the excerpts do not contain the answer, say exactly what is missing in one sentence and cite nothing. "
+    "5) If the question is unclear or a name looks misspelled: one line saying what you understood, answer if the excerpts support it, "
+    "else ask ONE short clarifying question and offer 2-3 related topics from the excerpts. "
+    "6) If the question is unrelated to these documents, reply \"No - that is outside these documents.\" plus one line on what they cover. "
+    "Cite only files you actually used."
 )
 FORMAT_RICH = (
     " For a process or relationship add a ```mermaid diagram (flowchart TD or sequenceDiagram; wrap EVERY node label in double quotes, "
@@ -57,6 +61,36 @@ def _context(hits: list[dict]) -> str:
 
 class NoKeys(Exception):
     pass
+
+
+class _NoThink:
+    """Drops <think>...</think> blocks some models leak into their answer, even when a tag is split across stream chunks."""
+    OPEN, CLOSE = "<think>", "</think>"
+
+    def __init__(self): self.buf, self.inside = "", False
+
+    def feed(self, piece: str) -> str:
+        self.buf += piece
+        out = ""
+        while True:
+            if self.inside:
+                i = self.buf.find(self.CLOSE)
+                if i < 0:
+                    self.buf = self.buf[-(len(self.CLOSE) - 1):]  # keep a possible partial closing tag
+                    return out
+                self.buf, self.inside = self.buf[i + len(self.CLOSE):].lstrip("\n"), False
+            else:
+                i = self.buf.find(self.OPEN)
+                if i >= 0:
+                    out += self.buf[:i]; self.buf, self.inside = self.buf[i + len(self.OPEN):], True
+                    continue
+                keep = next((k for k in range(min(len(self.OPEN) - 1, len(self.buf)), 0, -1) if self.OPEN.startswith(self.buf[-k:])), 0)
+                out += self.buf[:len(self.buf) - keep]; self.buf = self.buf[len(self.buf) - keep:]
+                return out
+
+    def flush(self) -> str:
+        out, self.buf = ("" if self.inside else self.buf), ""
+        return out
 
 
 def _messages(question, hits, history=None):
@@ -164,10 +198,11 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
         for k in settings.candidates():
             usage = {}
             produced = False
+            nothink = _NoThink()
             try:
                 with httpx.stream("POST", URL, timeout=120, headers={"Authorization": f"Bearer {k['key']}"},
                                   json={"model": choice["id"], "stream": True, "usage": {"include": True}, "messages": msgs,
-                                        "max_tokens": MAX_TOKENS_RICH if needs_rich(question) else MAX_TOKENS_QUICK, "temperature": 0.2,
+                                        "max_tokens": MAX_TOKENS_RICH if needs_rich(question) else MAX_TOKENS_QUICK, "temperature": 0, "top_p": 1, "seed": 7,
                                         "reasoning": {"effort": "low"}}) as r:
                     if r.status_code >= 400:
                         r.read()
@@ -188,9 +223,14 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
                             delta = chunk["choices"][0]["delta"].get("content")
                         except (KeyError, IndexError):
                             delta = None
+                        delta = nothink.feed(delta) if delta else delta
                         if delta:
                             produced = True
                             yield delta
+                tail = nothink.flush()
+                if tail:
+                    produced = True
+                    yield tail
                 settings.record(k["id"], usage.get("prompt_tokens"), usage.get("completion_tokens"))
                 meta["tokens"] = (usage.get("prompt_tokens") or 0) + (usage.get("completion_tokens") or 0)
                 if not produced:  # the model used its whole allowance thinking and said nothing: try the next model
