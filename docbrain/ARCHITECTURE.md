@@ -87,3 +87,14 @@ sequenceDiagram
 | 8 | **Get rich answers** | Answers stream live as Markdown with tables, KPI cards, charts, flow diagrams and downloadable files (docx, pptx, pdf, xlsx, md, txt). | Chat, Rich.tsx, /api/export |
 | 9 | **Track usage** | The donut shows tokens or credit used versus remaining, per key, in real time. Set a budget to get a percentage even on uncapped keys. | Settings > Usage |
 | 10 | **Use it from other tools** | An MCP server exposes search, list, ask, insights and ingest so AI assistants can use your documents directly. | backend/mcp_server.py |
+
+## Added later
+
+- **Thinking steps**: `/api/ask/stream` also emits `step` events (understand, search, read, write); the chat shows them one by one, then types the answer at a fixed pace.
+- **Retrieval**: stopword and typo handling, short follow-ups joined to the previous question, file-name matching, rare-word reranking, and chosen files used even without a word match (`store.py`).
+- **Web search** (`web.py`): free DuckDuckGo search with a Wikipedia fallback, top pages read safely (public addresses only), results added as extra excerpts when asked or when the globe is on.
+- **Memory** (`store.py`, `mem_*`): short dated notes learned from grounded answers; used for related questions in new chats, never when the chat is limited to chosen files; managed in Settings.
+- **Activity tracking**: a local event log (questions, uploads, web searches, MCP calls) with a summary of what is stored; switchable and clearable in Settings.
+- **Sign-in** (`auth.py`): optional password (`DOCBRAIN_PASSWORD`) with a login page and cookie, bearer or basic for scripts, and OAuth 2.1 with PKCE and dynamic client registration for MCP apps.
+- **MCP** (`mcp_tools.py`): nine tools served over `/mcp` (streamable HTTP) and stdio (`mcp_server.py`).
+- **Hosting**: `nixpacks.toml` and `Dockerfile` build one image where FastAPI serves the website, the API and `/mcp`; all data lives on a `/data` volume.

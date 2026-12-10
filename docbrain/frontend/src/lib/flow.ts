@@ -1,9 +1,9 @@
-// Generated from the same source as ARCHITECTURE.md. Edit docbrain/samples/make_flow.py if you change it.
+// Text for the How it works tab. Keep it in step with docbrain/ARCHITECTURE.md.
 export const DIAGRAMS = [
  {
   "id": "arch",
   "title": "Architecture - what talks to what",
-  "code": "flowchart LR\n  subgraph Browser[\"Browser - React, Vite, Tailwind\"]\n    UI[\"Chat, Data sources, Viewer, Settings\"]\n  end\n  subgraph API[\"FastAPI backend\"]\n    UP[\"Upload and parse\"]\n    SR[\"Search - SQLite FTS5\"]\n    RT[\"Model router\"]\n    KP[\"Key pool and failover\"]\n    EX[\"Export - docx, pptx, pdf, xlsx\"]\n  end\n  subgraph Store[\"Local storage\"]\n    DB[(\"SQLite database\")]\n    FS[(\"Original files\")]\n    ST[(\"Settings and usage\")]\n  end\n  W[\"Whisper worker - audio and video\"]\n  OR[\"OpenRouter - AI models\"]\n  MCP[\"MCP server - for AI assistants\"]\n  UI -->|\"REST and streaming\"| API\n  UP --> W\n  UP --> DB\n  UP --> FS\n  SR --> DB\n  RT --> KP\n  KP --> OR\n  KP --> ST\n  MCP --> DB"
+  "code": "flowchart LR\n  subgraph Browser[\"Browser - React, Vite, Tailwind\"]\n    UI[\"Chat, Data sources, Viewer, Settings\"]\n  end\n  subgraph API[\"FastAPI backend\"]\n    UP[\"Upload and parse\"]\n    AU[\"Sign-in and OAuth\"]\n    WB[\"Web search\"]\n    MM[\"Memory notes\"]\n    SR[\"Search - SQLite FTS5\"]\n    RT[\"Model router\"]\n    KP[\"Key pool and failover\"]\n    EX[\"Export - docx, pptx, pdf, xlsx\"]\n  end\n  subgraph Store[\"Local storage\"]\n    DB[(\"SQLite database\")]\n    FS[(\"Original files\")]\n    ST[(\"Settings and usage\")]\n  end\n  W[\"Whisper worker - audio and video\"]\n  OR[\"OpenRouter - AI models\"]\n  MCP[\"MCP endpoint /mcp and stdio - for AI assistants\"]\n  UI -->|\"REST and streaming\"| API\n  UI -->|\"/login\"| AU\n  SR --> MM\n  WB --> NET[\"The web, only when asked\"]\n  UP --> W\n  UP --> DB\n  UP --> FS\n  SR --> DB\n  RT --> KP\n  KP --> OR\n  KP --> ST\n  MCP --> DB"
  },
  {
   "id": "ingest",
@@ -17,64 +17,16 @@ export const DIAGRAMS = [
  }
 ]
 export const STEPS = [
- {
-  "n": "1",
-  "title": "Add your data",
-  "text": "Drag and drop, choose files, paste, or record your voice. Files go into any folder you pick. Limit: 50 MB per file.",
-  "where": "Data sources tab, chat clip"
- },
- {
-  "n": "2",
-  "title": "Read every format",
-  "text": "Each file type has its own reader: PDF, Word, PowerPoint, Excel and CSV, JSON, text, images (OCR), and audio or video (Whisper speech-to-text in a separate process).",
-  "where": "backend/app/parsers.py"
- },
- {
-  "n": "3",
-  "title": "Index it",
-  "text": "Text is split into chunks and stored in SQLite with full-text search (FTS5), so lookups take milliseconds and nothing leaves your computer.",
-  "where": "backend/app/store.py"
- },
- {
-  "n": "4",
-  "title": "Organise",
-  "text": "Nested folders with drag and drop, rename and delete. A folder can scope the chat so answers only use that project.",
-  "where": "Data sources, /api/folders"
- },
- {
-  "n": "5",
-  "title": "See the original",
-  "text": "The viewer plays video and audio, shows PDFs and images, renders CSV and Excel as tables, slides as cards, and formats JSON and text.",
-  "where": "Viewer, /api/documents/{id}/file"
- },
- {
-  "n": "6",
-  "title": "Ask questions",
-  "text": "Your question finds the best matching chunks (the sources). Only those are sent to the AI, which keeps answers grounded and cheap.",
-  "where": "/api/ask/stream"
- },
- {
-  "n": "7",
-  "title": "Pick the right model",
-  "text": "The router checks if the question needs vision, a long context or deeper analysis, then ranks free and paid models. If a model or key is rate-limited it fails over to the next one.",
-  "where": "backend/app/router.py, ai.py"
- },
- {
-  "n": "8",
-  "title": "Get rich answers",
-  "text": "Answers stream live as Markdown with tables, KPI cards, charts, flow diagrams and downloadable files (docx, pptx, pdf, xlsx, md, txt).",
-  "where": "Chat, Rich.tsx, /api/export"
- },
- {
-  "n": "9",
-  "title": "Track usage",
-  "text": "The donut shows tokens or credit used versus remaining, per key, in real time. Set a budget to get a percentage even on uncapped keys.",
-  "where": "Settings > Usage"
- },
- {
-  "n": "10",
-  "title": "Use it from other tools",
-  "text": "An MCP server exposes search, list, ask, insights and ingest so AI assistants can use your documents directly.",
-  "where": "backend/mcp_server.py"
- }
+  { n: '1', title: 'Add your data', text: 'Drag and drop, choose files, paste, or record your voice. Files go into any folder you pick. Limit: 50 MB per file.', where: 'Data sources tab, chat clip' },
+  { n: '2', title: 'Read every format', text: 'Each file type has its own reader: PDF, Word, PowerPoint, Excel and CSV, JSON, text, images (OCR), and audio or video (Whisper speech-to-text in a separate process).', where: 'backend/app/parsers.py' },
+  { n: '3', title: 'Index it', text: 'Text is split into chunks and stored in SQLite with full-text search (FTS5). Lookups take milliseconds; large files of several MB are indexed in seconds.', where: 'backend/app/store.py' },
+  { n: '4', title: 'Organise', text: 'Nested folders with drag and drop, rename, copy and delete. Tell the chat "move these to folder X" and it does it without calling the AI. A nested picker limits answers to chosen folders and files.', where: 'Data sources, Work on picker' },
+  { n: '5', title: 'See the original', text: 'The viewer plays video and audio, shows PDFs and images, renders CSV and Excel as tables, slides as cards, and formats JSON and text.', where: 'Viewer, /api/documents/{id}/file' },
+  { n: '6', title: 'Ask and watch it think', text: 'Your question is cleaned up (typos, filler words, follow-ups) and matched to the best excerpts, including file names. You see each step, then the answer streams in with source badges.', where: '/api/ask/stream, Thinking.tsx' },
+  { n: '7', title: 'Pick the right model', text: 'The router prefers free, efficient models and checks for vision, long context or deeper analysis. If a model or key is rate-limited or returns nothing it fails over to the next one. Settings are fixed (temperature 0) so answers repeat.', where: 'backend/app/router.py, ai.py' },
+  { n: '8', title: 'Get rich answers', text: 'Answers are at least 50 words with the relevant figures, plus tables, KPI cards, charts and flow diagrams for numbers. Ask for a file and a download card offers Excel or CSV, with other formats on request.', where: 'Chat, Rich.tsx, /api/export' },
+  { n: '9', title: 'Search the web too', text: 'Say "search the web" or switch on the globe. Free web results are added next to your files and linked under the answer. Only the search words leave your server.', where: 'backend/app/web.py' },
+  { n: '10', title: 'Remember what it learned', text: 'After a grounded answer DocBrain keeps a short dated note. Related questions in new chats start from these notes. Read, delete or switch them off in Settings > Memory.', where: 'Settings > Memory, store.py' },
+  { n: '11', title: 'Sign in and connect other apps', text: 'On a server a sign-in page protects everything. MCP apps connect to /mcp, a browser sign-in opens once, and the connection completes. Nine tools are offered.', where: 'auth.py, mcp_tools.py, Settings > MCP' },
+  { n: '12', title: 'Track usage and data', text: 'The donut shows tokens used versus remaining. Settings > Data & activity shows documents, storage, questions, web searches and MCP calls, with a log you can switch off or clear.', where: 'Settings > Usage, Data & activity' },
 ]

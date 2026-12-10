@@ -1,4 +1,4 @@
-import { Brain, CheckCircle2, Database, FileSearch, FileText, FolderInput, HardDrive, Layers, ListChecks, MessageSquare, Route, Send, ShieldCheck, Sparkles, Workflow, Zap } from 'lucide-react'
+import { Brain, CheckCircle2, Cloud, Database, Eye, FileSearch, FileText, FolderInput, Globe, HardDrive, KeyRound, Layers, ListChecks, LogIn, MessageSquare, Plug, Route, Send, Server, ShieldCheck, Sparkles, Workflow, Zap } from 'lucide-react'
 import { ArchDiagram } from '@/components/ArchDiagram'
 import { Pipeline, type Step } from '@/components/Pipeline'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,12 +13,26 @@ const INGEST: Step[] = [
   { icon: CheckCircle2, title: 'Ready', text: 'Shows in Data sources and in every answer.' },
 ]
 const ASK: Step[] = [
-  { icon: MessageSquare, title: 'You ask', text: 'Typed, pasted or dictated, optionally scoped to a folder.' },
-  { icon: FileSearch, title: 'Retrieve', text: 'FTS5 finds the best matching chunks: the sources.' },
-  { icon: Route, title: 'Route', text: 'The router ranks models for vision, length and complexity.' },
-  { icon: Brain, title: 'Call the model', text: 'Question plus sources go to OpenRouter with key 1.' },
-  { icon: Zap, title: 'Stream', text: 'Tokens arrive live over server-sent events.' },
-  { icon: Sparkles, title: 'Render', text: 'Markdown, tables, KPIs, charts, diagrams, downloadable files.' },
+  { icon: MessageSquare, title: 'You ask', text: 'Typed, pasted or dictated. Scope it to folders and files, and switch on the globe to include the web.' },
+  { icon: FileSearch, title: 'Understand and retrieve', text: 'Filler words dropped, typos repaired, short follow-ups joined to the last question. Finds file excerpts, matching file names and related memory notes.' },
+  { icon: Globe, title: 'Search the web (optional)', text: 'Only if you ask or the globe is on: top pages are read and added as extra excerpts.' },
+  { icon: Route, title: 'Route', text: 'The router prefers free, efficient models and ranks them for vision, length and complexity.' },
+  { icon: Eye, title: 'Show the thinking', text: 'Each step appears for the same short moment: understand, search, read, write.' },
+  { icon: Zap, title: 'Stream and render', text: 'The answer types out at a steady pace with source badges, tables, KPI cards, charts and a download card when you ask for a file.' },
+  { icon: Brain, title: 'Remember', text: 'A short note of the answer is kept so related questions in new chats start from it.' },
+]
+const CONNECT: Step[] = [
+  { icon: Plug, title: 'Add the address', text: 'In Claude Code, Claude Desktop or any MCP app, add https://your-site/mcp.' },
+  { icon: ShieldCheck, title: 'App is told to sign in', text: 'The server answers 401 and points to its sign-in details (OAuth discovery).' },
+  { icon: LogIn, title: 'Browser sign-in page', text: 'A DocBrain page opens showing which app is asking. You enter the password and allow it.' },
+  { icon: KeyRound, title: 'Token issued', text: 'A one-time code is swapped for a token that renews itself (PKCE), kept in oauth.json.' },
+  { icon: Sparkles, title: 'Tools available', text: 'search, read and ask your documents, search memory and search the web from the other app.' },
+]
+const HOST: Step[] = [
+  { icon: Cloud, title: 'Build', text: 'Dokploy builds the app (Nixpacks or the Dockerfile) from GitHub: the React app is compiled and served by the API.' },
+  { icon: Server, title: 'One server, one port', text: 'FastAPI serves the website, the API and /mcp together on port 8000 behind HTTPS.' },
+  { icon: HardDrive, title: 'One data volume', text: 'Database, uploaded files, keys, tokens and the speech model live on /data and survive redeploys.' },
+  { icon: ShieldCheck, title: 'Password gate', text: 'DOCBRAIN_PASSWORD turns on the sign-in page. Without it the app is open, which is only right for local use.' },
 ]
 
 export function HowItWorks({ onGo }: { onGo: (tab: 'chat' | 'data') => void }) {
@@ -26,7 +40,7 @@ export function HowItWorks({ onGo }: { onGo: (tab: 'chat' | 'data') => void }) {
     <div className="mx-auto max-w-6xl space-y-5 pb-8">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold"><Workflow className="size-6 text-accent" /><span className="gradient-text">How DocBrain works</span></h1>
-        <p className="text-sm text-muted-foreground">The architecture, the flow of your data, and what each part does. Everything runs on your computer; only the matching text snippets go to the AI.</p>
+        <p className="text-sm text-muted-foreground">The architecture, the flow of your data, and what each part does. It runs on your computer or your own server. Only your question and the matching snippets go to the AI, and the web is searched only when you ask.</p>
       </div>
 
       <Card className="glass">
@@ -41,11 +55,21 @@ export function HowItWorks({ onGo }: { onGo: (tab: 'chat' | 'data') => void }) {
 
       <Card className="glass">
         <CardHeader><CardTitle className="flex items-center gap-2"><ListChecks className="size-4 text-accent" />Flow 2 · From question to streamed answer</CardTitle></CardHeader>
-        <CardContent><Pipeline steps={ASK} color="#22d3ee" note="Failover: if a key is rate-limited or rejected the next key is used, and if a model errors the next model is tried, all before the first word is shown." /></CardContent>
+        <CardContent><Pipeline steps={ASK} color="#22d3ee" note="Failover: if a key is rate-limited or rejected the next key is used, and if a model errors or returns nothing the next model is tried, all before the first word is shown. Answers aim for at least 50 words with the relevant data points, unless you ask for a short one." /></CardContent>
       </Card>
 
       <Card className="glass">
-        <CardHeader><CardTitle className="flex items-center gap-2"><FileText className="size-4 text-accent" />The 10 steps explained</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><Plug className="size-4 text-accent" />Flow 3 · Connecting another AI app (MCP and sign-in)</CardTitle></CardHeader>
+        <CardContent><Pipeline steps={CONNECT} color="#f472b6" note="Prefer a script? Send Authorization: Bearer <password> instead. Settings > MCP has copy-ready commands and a switch to turn MCP off." /></CardContent>
+      </Card>
+
+      <Card className="glass">
+        <CardHeader><CardTitle className="flex items-center gap-2"><Server className="size-4 text-accent" />Flow 4 · Running it on a server</CardTitle></CardHeader>
+        <CardContent><Pipeline steps={HOST} color="#fbbf24" note="Your PC and the server are two separate copies with separate data. Settings > Data & activity shows what the copy you are looking at has stored." /></CardContent>
+      </Card>
+
+      <Card className="glass">
+        <CardHeader><CardTitle className="flex items-center gap-2"><FileText className="size-4 text-accent" />{STEPS.length} steps explained</CardTitle></CardHeader>
         <CardContent>
           <ol className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Steps">
             {STEPS.map((s) => (
