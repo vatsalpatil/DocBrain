@@ -63,6 +63,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
 
   const patchLast = (f: (m: Msg) => Msg) => setMsgs((m) => [...m.slice(0, -1), f(m[m.length - 1])])
 
+  const scroller = useRef<HTMLDivElement>(null)
   async function send(text: string) {
     const question = text.trim()
     if (!question || busy) return
@@ -111,7 +112,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
 
   return (
     <div className="flex h-full w-full flex-col">
-      <div className="flex-1 overflow-auto px-3 [scrollbar-gutter:stable] sm:px-6" aria-live="polite">
+      <div ref={scroller} className="flex-1 overflow-auto px-3 [scrollbar-gutter:stable] sm:px-6" aria-live="polite">
        <div className="mx-auto max-w-3xl space-y-6 py-4">
         {!msgs.length && (
           <div className="flex flex-col items-center gap-4 pt-16 text-center">
@@ -166,7 +167,12 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
           ref={area} aria-label="Question" rows={1} value={q} placeholder={dict.active ? 'Listening…' : 'Ask about your data…'}
           onChange={(e) => setQ(e.target.value)}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); onFiles(e.clipboardData.files) } }}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(q) } }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(q) }
+            else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !q.trim() && !e.altKey && !e.ctrlKey && !e.metaKey) { // empty box: arrows scroll the conversation
+              e.preventDefault(); scroller.current?.scrollBy({ top: e.key === 'ArrowUp' ? -90 : 90, behavior: 'smooth' })
+            }
+          }}
           className={cn('max-h-40 min-h-9 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground', dict.active ? 'basis-full' : 'flex-1')}
         />
         {dict.active ? (
