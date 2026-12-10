@@ -208,6 +208,32 @@ Uttar Pradesh (Ayodhya, Bareilly, Lucknow, Prayagraj, Ghaziabad, Fatehpur, Etawa
 - 2025 plan: **60+ new showrooms**, including Hyderabad, Kolkata, Chennai, Guwahati, Vizag, Rajkot, Meerut, Faridabad, Bhubaneswar and the states of Assam and Manipur.
 """
 
+COUNTRIES = """# Countries, Export Markets and Country-wise Revenue (public information)
+
+## Short answer
+**HK does not publish revenue or sales broken down by country, and no reliable public country-wise split was found.** Any percentage per country you may see elsewhere is not from the company. What is public is the *number* of countries, the *regions* it sells to, and where its offices are.
+
+## How many countries does HK sell to? (sources differ by date)
+| Claim | Source |
+|---|---|
+| Polished diamonds to **79 countries** | Wikipedia (older figure); a company-profile site also says "over 79 countries, including the US, Europe and the UAE" |
+| **More than 86 countries** | Founder family site (savjidholakia.com) |
+| **Over 107-108 countries** | The company's own 2025 press material (the most recent figure) |
+
+## Which markets are named
+- Customers named by type and region: jewellers, jewellery brands and retail chains in the **USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East**, plus Indian consumers through the KISNA brand.
+- **Offices** (locations, not sales): Surat (manufacturing), Mumbai (headquarters, BKC), Dubai, New York, Hong Kong and Antwerp.
+
+## Industry context (all of India's polished-diamond exports, NOT HK's own numbers)
+- India's cut and polished diamond exports were about **USD 13.3 billion in FY 2024-25, down about 16.8%** (GJEPC, as reported by Reuters/Kitco, April 2025), a roughly two-decade low.
+- The **USA took about 37%** of India's polished-diamond exports in FY25 (GJEPC half-yearly report, H1 FY2025-26). Direct US exports then fell sharply in April-August 2025.
+- **Hong Kong, the UAE and the USA** are the main destinations; ICRA notes the US and China (via Hong Kong) remain the primary end markets. Exact FY25 shares for Hong Kong, the UAE and Belgium were not readable in the sources found.
+- Do not read these as HK's own split: HK is one of many exporters, and its mix may differ.
+
+## Where an exact country-wise split could come from
+GJEPC country-wise export statistics (industry level), India customs/export data for HK's shipments (paid sources), or HK's own disclosures if it ever publishes them.
+"""
+
 SOURCES = """# Sources
 
 This knowledge base uses public information only.
@@ -227,6 +253,10 @@ This knowledge base uses public information only.
 - Retail Insight Network: KISNA - https://www.retail-insight-network.com/news/kisna-diamond-gold-jewellery
 - Franchise India: KISNA 150 EBO milestone - https://www.franchiseindia.com/index.php/insights/en/news/kisna-hits-150-ebo-milestone-eyes-200-by-diwali.58772
 - DNA India: Savji Dholakia net worth report - https://www.dnaindia.com/business/report-surat-s-richest-man-savji-dhanji-dholakia-son-worked-at-bakery-12000crore-net-worth-diamond-trade-hub-3069419
+- Kitco/Reuters: India's polished diamond exports hit two-decade low (Apr 2025) - https://www.kitco.com/news/off-the-wire/2025-04-14/indias-polished-diamond-exports-hit-two-decade-low-industry-group-says
+- GJEPC Gem & Jewellery Half Yearly Report H1 FY2025 - https://www.gjepc.org/pdf/Gem-&-Jewellery-Half-Yearly-Report-H1-FY2025-Final.pdf
+- Savji Dholakia family site (HK group, 86+ countries) - https://savjidholakia.com/hk-group/
+- Company-profile listing (79 countries) - https://ghost.bitscale.ai/hari-krishna-exports-pvt-ltd
 - HK wholesale diamonds page (markets and customer types) - https://hk.co/WholesaleDiamonds
 - HK business entities - https://hk.co/services
 - HK blog: diamond manufacturer in the US - https://www.hk.co/blog/?p=1834
@@ -243,6 +273,7 @@ FAQ = [
     ("What is KISNA?", "HK's diamond jewellery brand, launched in 2005, described as India's largest with over 6,250 outlets."),
     ("How many countries does HK export to?", "Sources differ: 79 countries (Wikipedia) or over 107 countries (a company press release)."),
     ("How many employees does HK have?", "Reported figures vary, about 6,000-6,500 in some reports and 9,000 in another; treat as approximate."),
+    ("What is HK's revenue country-wise?", "HK does not publish revenue by country and no reliable public split exists. It claims sales to 79 (older), 86+ and over 107-108 (2025) countries; named markets are the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East. See 03e_countries_and_exports.md."),
     ("What is HK's turnover?", "Sources differ. About Rs 1,025 crore in FY2007-08 (founder interview), roughly USD 650 million (about Rs 4,000 crore) in 2014, Rs 5,712.7 crore for FY2023-24 per Tofler filings, and about USD 1.5 billion per Rapaport (2023). Larger numbers are unverified."),
     ("In how many Indian states does HK operate?", "HK does not publish a count. Press reports of KISNA stores name at least 14 states and union territories (UP, Delhi, Maharashtra, Karnataka, Telangana, West Bengal, Haryana, Chhattisgarh, J&K, Punjab, Uttarakhand, Odisha, Bihar, Jharkhand)."),
     ("Who are HK's clients or customers?", "HK sells to jewellers, jewellery brands and retail chains in the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East, and to Indian consumers via KISNA. It does not publish a list of named client companies."),
@@ -258,6 +289,7 @@ GAPS = """# Known Gaps (what this knowledge base does NOT contain)
 
 If a question is about any of these, the correct answer is that the documents do not say.
 - Audited financials and profit. Turnover figures exist but disagree by source (see 03d_turnover_and_india_presence.md); there is no official profit figure.
+- Revenue or sales by country (not published; only country counts and named markets exist, see 03e_countries_and_exports.md).
 - An official number of Indian states served (only press-reported KISNA store locations exist).
 - Current exact employee count.
 - Lab-grown diamond business details and certifications beyond conflict-free sourcing.
@@ -278,6 +310,7 @@ def build():
     w("03b_products_brands_markets.md", PRODUCTS)
     w("03c_customers_and_markets.md", CUSTOMERS)
     w("03d_turnover_and_india_presence.md", FINANCE)
+    w("03e_countries_and_exports.md", COUNTRIES)
     w("04_employees_and_culture.md", PEOPLE)
     w("05_csr_sustainability_awards.md", CSR)
     w("07_sources.md", SOURCES)

@@ -17,6 +17,10 @@ This knowledge base uses public information only.
 - Retail Insight Network: KISNA - https://www.retail-insight-network.com/news/kisna-diamond-gold-jewellery
 - Franchise India: KISNA 150 EBO milestone - https://www.franchiseindia.com/index.php/insights/en/news/kisna-hits-150-ebo-milestone-eyes-200-by-diwali.58772
 - DNA India: Savji Dholakia net worth report - https://www.dnaindia.com/business/report-surat-s-richest-man-savji-dhanji-dholakia-son-worked-at-bakery-12000crore-net-worth-diamond-trade-hub-3069419
+- Kitco/Reuters: India's polished diamond exports hit two-decade low (Apr 2025) - https://www.kitco.com/news/off-the-wire/2025-04-14/indias-polished-diamond-exports-hit-two-decade-low-industry-group-says
+- GJEPC Gem & Jewellery Half Yearly Report H1 FY2025 - https://www.gjepc.org/pdf/Gem-&-Jewellery-Half-Yearly-Report-H1-FY2025-Final.pdf
+- Savji Dholakia family site (HK group, 86+ countries) - https://savjidholakia.com/hk-group/
+- Company-profile listing (79 countries) - https://ghost.bitscale.ai/hari-krishna-exports-pvt-ltd
 - HK wholesale diamonds page (markets and customer types) - https://hk.co/WholesaleDiamonds
 - HK business entities - https://hk.co/services
 - HK blog: diamond manufacturer in the US - https://www.hk.co/blog/?p=1834
