@@ -84,7 +84,6 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     const history = msgsRef.current.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
     setQ(''); setBusy(true); dirty.current = true
     setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
-    const t0 = Date.now()
     const ctl = (abort.current = new AbortController())
     // Smooth streaming: tokens arrive in bursts, so buffer them and reveal at a steady, quick pace (faster when the buffer is large).
     let queue = ''
@@ -98,7 +97,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       await askStream(question, history, (e) => {
         if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }))
         else if (e.type === 'token') queue += e.text
-        else if (e.type === 'done') { patchLast((m) => ({ ...m, sources: e.cited ?? m.sources, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images, ms: Date.now() - t0 })); window.dispatchEvent(new Event('usage-changed')) }
+        else if (e.type === 'done') { patchLast((m) => ({ ...m, sources: e.cited ?? m.sources, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images, at: Date.now() })); window.dispatchEvent(new Event('usage-changed')) }
         else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
       }, ctl.signal, scope)
     } catch (err) {
@@ -147,7 +146,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
                 {!!m.text && !(busy && last) && (
                   <div className="flex flex-wrap items-center gap-3">
                     <CopyButton text={m.text} label="Copy answer" />
-                    {(!!m.ms || !!m.tokens) && <span className="text-xs text-muted-foreground">{m.ms ? `${(m.ms / 1000).toFixed(1)}s` : ''}{m.ms && m.tokens ? ' \u00b7 ' : ''}{m.tokens ? `${m.tokens.toLocaleString()} tokens` : ''}</span>}
+                    {(!!m.at || !!m.tokens) && <span className="text-xs text-muted-foreground">{m.at ? new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}{m.at && m.tokens ? ' \u00b7 ' : ''}{m.tokens ? `${m.tokens.toLocaleString()} tokens` : ''}</span>}
                   </div>
                 )}
               </div>
