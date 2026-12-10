@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 
-export type Msg = { role: 'user' | 'assistant'; text: string; sources?: string[]; model?: string | null; reason?: string | null; key?: string | null; skipped?: number; images?: number; tokens?: number | null; switched?: number; error?: boolean; exportOf?: string; exportFormats?: string[] }
+export type Msg = { role: 'user' | 'assistant'; text: string; sources?: string[]; model?: string | null; reason?: string | null; key?: string | null; skipped?: number; images?: number; tokens?: number | null; switched?: number; error?: boolean; ms?: number; exportOf?: string; exportFormats?: string[] }
 export type Chat = { id: string; title: string; updated: number; msgs: Msg[] }
 
 const KEY = 'docbrain.chats'

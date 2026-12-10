@@ -1,7 +1,7 @@
 import { DEFAULT_FORMATS, isDownloadOnly, wantedFormats } from '@/lib/exportIntent'
 import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
-import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User, X } from 'lucide-react'
+import { ArrowUp, Check, Copy, FileText, Loader2, Mic, Paperclip, Sparkles, Square, User, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
 import { ACCEPT, askStream, type Doc, type Folder, type Scope } from '@/api'
@@ -84,6 +84,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     const history = msgsRef.current.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
     setQ(''); setBusy(true); dirty.current = true
     setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
+    const t0 = Date.now()
     const ctl = (abort.current = new AbortController())
     // Smooth streaming: tokens arrive in bursts, so buffer them and reveal at a steady, quick pace (faster when the buffer is large).
     let queue = ''
@@ -97,7 +98,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       await askStream(question, history, (e) => {
         if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }))
         else if (e.type === 'token') queue += e.text
-        else if (e.type === 'done') { patchLast((m) => ({ ...m, sources: e.cited ?? m.sources, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images })); window.dispatchEvent(new Event('usage-changed')) }
+        else if (e.type === 'done') { patchLast((m) => ({ ...m, sources: e.cited ?? m.sources, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images, ms: Date.now() - t0 })); window.dispatchEvent(new Event('usage-changed')) }
         else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
       }, ctl.signal, scope)
     } catch (err) {
@@ -145,8 +146,8 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
                 {!!m.sources?.length && (
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="text-muted-foreground">Sources</span>
-                    {m.sources.map((s) => <span key={s} className="rounded-full border border-border bg-muted px-2 py-0.5">{s}</span>)}
-                    {m.model && <span className="text-muted-foreground" title={m.reason ?? ''}>· {m.model}{m.reason ? ` (${m.reason})` : ''}{m.skipped ? ` · tried ${m.skipped} other model${m.skipped > 1 ? 's' : ''} first` : ''}{m.images ? ` · ${m.images} image${m.images > 1 ? 's' : ''} sent` : ''}{m.key ? ` · key: ${m.key}` : ''}{m.tokens ? ` · ${m.tokens.toLocaleString()} tokens` : ''}{m.switched ? ` · switched keys ${m.switched}×` : ''}</span>}
+                    {m.sources.map((s) => <span key={s} title={s} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 font-medium text-foreground"><FileText className="size-3 shrink-0 text-primary" /><span className="truncate">{s}</span></span>)}
+                    {(m.ms || m.tokens) && <span className="ml-1 text-muted-foreground">{m.ms ? `${(m.ms / 1000).toFixed(1)}s` : ''}{m.ms && m.tokens ? ' · ' : ''}{m.tokens ? `${m.tokens.toLocaleString()} tokens` : ''}</span>}
                   </div>
                 )}
                 {!!m.text && !m.error && !(busy && last) && (() => { if (m.exportOf) return <ExportBar content={m.exportOf} formats={m.exportFormats ?? DEFAULT_FORMATS} />; const f = wantedFormats(msgs[i - 1]?.text ?? ''); return f ? <ExportBar content={m.text} formats={f} /> : null })()}
