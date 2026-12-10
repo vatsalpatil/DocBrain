@@ -12,7 +12,7 @@ import shutil
 
 from fastapi import Form, Request
 
-from . import ai, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store, web
+from . import ai, auth, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store, web
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -26,29 +26,20 @@ async def _lifespan(_app):
 
 
 app = FastAPI(title="DocBrain", lifespan=_lifespan)
+app.include_router(auth.router)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
 
 
 @app.middleware("http")
 async def require_password(request: Request, call_next):
-    """Optional sign-in for a public server: set DOCBRAIN_PASSWORD and the browser asks for it (any username). Unset = open (local use)."""
-    if request.scope["path"] == "/mcp":
-        request.scope["path"] = "/mcp/"  # one canonical path for MCP clients, no redirect
-    if request.scope["path"].startswith("/mcp") and not settings.mcp_on():
+    """Optional sign-in for a public server (see app/auth.py). Unset DOCBRAIN_PASSWORD = open, for local use."""
+    path = request.scope["path"]
+    if path == "/mcp":
+        request.scope["path"] = path = "/mcp/"  # one canonical path for MCP clients, no redirect
+    if path.startswith("/mcp") and not settings.mcp_on():
         return Response("The MCP endpoint is switched off in DocBrain settings.", status_code=403)
-    pw = os.getenv("DOCBRAIN_PASSWORD")
-    if pw:
-        import base64
-        import secrets
-        given = ""
-        auth = request.headers.get("authorization", "")
-        if auth.lower().startswith("bearer "):  # MCP clients usually send a bearer token: the same password
-            given = auth[7:].strip()
-        elif auth.lower().startswith("basic "):
-            try: given = base64.b64decode(auth[6:]).decode().partition(":")[2]
-            except Exception: given = ""
-        if not secrets.compare_digest(given.encode(), pw.encode()):
-            return Response("Sign in required", status_code=401, headers={"WWW-Authenticate": 'Basic realm="DocBrain"'})
+    if not auth.is_authorized(request) and not any(path.startswith(x) for x in auth.OPEN_PATHS):
+        return auth.reject(request)
     return await call_next(request)
 
 

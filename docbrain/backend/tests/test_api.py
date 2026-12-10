@@ -855,3 +855,48 @@ def test_activity_tracking_and_mcp_switch(client, tmp_path, monkeypatch):
     assert info["enabled"] and "search_documents" in {t["name"] for t in info["tools"]}
     client.put("/api/settings", json={"mcp_enabled": False})
     assert client.post("/mcp", json={}).status_code == 403
+
+
+def test_login_page_and_oauth_connection_for_mcp(tmp_path, monkeypatch):
+    import base64 as b64, hashlib, re
+    from urllib.parse import parse_qs, urlparse
+    monkeypatch.setattr(store, "DB", str(tmp_path / "o.db"))
+    monkeypatch.setenv("DOCBRAIN_SETTINGS", str(tmp_path / "s.json"))
+    monkeypatch.setenv("DOCBRAIN_PASSWORD", "s3cret")
+    import contextlib
+    with contextlib.nullcontext(TestClient(main.app, follow_redirects=False, raise_server_exceptions=False)) as c:  # no lifespan: the MCP transport runs once per process and is exercised in the other MCP test
+        # browser: redirected to the login page, wrong password refused, right password sets the cookie
+        r = c.get("/", headers={"Accept": "text/html"}); assert r.status_code == 302 and r.headers["location"].startswith("/login?next=")
+        assert "Password" in c.get("/login").text
+        monkeypatch.setattr("time.sleep", lambda s: None)
+        assert c.post("/login?next=/", data={"password": "nope"}).status_code == 401
+        ok = c.post("/login?next=/", data={"password": "s3cret"}); assert ok.status_code == 303 and "docbrain_auth" in ok.headers["set-cookie"]
+        assert c.get("/api/documents").status_code == 200      # cookie is kept by the client
+        c.cookies.clear()
+        assert c.get("/api/documents").status_code == 401
+        # MCP app discovers OAuth from the 401
+        r = c.post("/mcp", json={}); assert r.status_code == 401 and "resource_metadata" in r.headers["www-authenticate"]
+        meta = c.get("/.well-known/oauth-authorization-server").json()
+        assert meta["authorization_endpoint"].endswith("/oauth/authorize") and "S256" in meta["code_challenge_methods_supported"]
+        # register -> authorize (browser form) -> token -> call the MCP endpoint
+        reg = c.post("/oauth/register", json={"client_name": "Test app", "redirect_uris": ["http://localhost:9/cb"]}); assert reg.status_code == 201
+        cid = reg.json()["client_id"]
+        verifier = "v" * 50
+        challenge = b64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        q = {"response_type": "code", "client_id": cid, "redirect_uri": "http://localhost:9/cb", "code_challenge": challenge, "code_challenge_method": "S256", "state": "xyz"}
+        page = c.get("/oauth/authorize", params=q); assert page.status_code == 200 and "Test app" in page.text
+        assert c.get("/oauth/authorize", params={**q, "redirect_uri": "http://evil/cb"}).status_code == 400
+        form = {k: q[k] for k in ("client_id", "redirect_uri", "code_challenge", "state")}
+        assert c.post("/oauth/authorize", data={**form, "password": "bad"}).status_code == 401
+        go = c.post("/oauth/authorize", data={**form, "password": "s3cret"}); assert go.status_code == 302
+        qs = parse_qs(urlparse(go.headers["location"]).query); assert qs["state"] == ["xyz"]
+        bad = c.post("/oauth/token", data={"grant_type": "authorization_code", "code": qs["code"][0], "client_id": cid, "redirect_uri": "http://localhost:9/cb", "code_verifier": "wrong"})
+        assert bad.status_code == 400   # the code is single-use, a wrong verifier burns it
+        go = c.post("/oauth/authorize", data={**form, "password": "s3cret"}); code = parse_qs(urlparse(go.headers["location"]).query)["code"][0]
+        tok = c.post("/oauth/token", data={"grant_type": "authorization_code", "code": code, "client_id": cid, "redirect_uri": "http://localhost:9/cb", "code_verifier": verifier}).json()
+        c.cookies.clear()
+        h = {"Authorization": f"Bearer {tok['access_token']}"}
+        assert _rpc(c, "tools/list", None, h).status_code != 401           # the token gets through the gate
+        assert _rpc(c, "tools/list", None, {"Authorization": "Bearer made-up"}).status_code == 401
+        new = c.post("/oauth/token", data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"], "client_id": cid}).json()
+        assert new["access_token"] != tok["access_token"]

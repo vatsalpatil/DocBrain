@@ -28,7 +28,11 @@ export function McpSection({ settings, onSettings }: { settings: Settings | null
         <span><b>Allow MCP connections</b><br /><span className="text-muted-foreground">Lets other AI apps search and ask your documents through this server. {info?.password_required ? 'Requests must carry the site password.' : 'No site password is set: anyone who can reach this address could connect. Set DOCBRAIN_PASSWORD on a public server.'}</span></span>
       </label>
       {err && <p role="alert" className="text-sm text-red-400">{err}</p>}
+      <div className="rounded-xl border border-primary/30 bg-primary/10 p-3 text-sm">
+        <b>Easiest way:</b> in Claude (Settings → Connectors → Add custom connector) or any app that supports remote MCP, paste the address below. {info?.password_required ? 'A DocBrain sign-in page opens in your browser; enter the password there and the connection completes by itself.' : 'No password is set, so it connects straight away.'}
+      </div>
       <Snippet label="Server address (streamable HTTP)" text={url} />
+      <p className="text-xs text-muted-foreground">Prefer a command line or a script? These send the password directly instead of opening the sign-in page.</p>
       <Snippet label="Claude Code" text={`claude mcp add --transport http docbrain ${url}${auth}`} />
       <Snippet label="Claude Desktop (needs Node; uses the mcp-remote helper)" text={JSON.stringify({ mcpServers: { docbrain: { command: 'npx', args: ['-y', 'mcp-remote', url, ...(info?.password_required ? ['--header', 'Authorization: Bearer YOUR_PASSWORD'] : [])] } } }, null, 2)} />
       <Snippet label="On your own computer instead (stdio)" text={'{"command": "python", "args": ["<path>/backend/mcp_server.py"]}'} />
