@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.db
 settings.json
+*.bak
+usage.json

@@ -6,7 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel
 
-from . import ai, export, insights, parsers, settings, store
+import shutil
+
+from fastapi import Form
+
+from . import ai, export, insights, parsers, router, settings, store
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -14,16 +18,22 @@ app = FastAPI(title="DocBrain")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
 
 
-def ingest(path: str, name: str) -> dict:
+def ingest(path: str, name: str, folder_id: int | None = None) -> dict:
     kind = os.path.splitext(name)[1].lower().lstrip(".")
     text = parsers.extract_text(path)
     if not text.strip():
         raise parsers.UnsupportedFile("No readable text found in file")
-    return {"id": store.add_doc(name, kind, text), "name": name, "chars": len(text)}
+    did = store.add_doc(name, kind, text, folder_id)
+    if kind in store.IMAGE_KINDS:  # keep the original so vision models can actually look at it
+        os.makedirs(store.upload_dir(), exist_ok=True)
+        shutil.copyfile(path, store.image_path(did, kind))
+    return {"id": did, "name": name, "chars": len(text), "folder_id": folder_id}
 
 
 @app.post("/api/upload")
-def upload(file: UploadFile = File(...)):
+def upload(file: UploadFile = File(...), folder_id: int | None = Form(None)):
+    if folder_id is not None and not store.folder_exists(folder_id):
+        raise HTTPException(404, "Folder not found")
     ext = os.path.splitext(file.filename or "")[1].lower()
     if ext not in parsers.SUPPORTED:
         raise HTTPException(415, f"Unsupported type {ext}")
@@ -36,7 +46,7 @@ def upload(file: UploadFile = File(...)):
                 raise HTTPException(413, f"File too large (limit {MAX_MB} MB)")
             t.write(chunk)
     try:
-        return ingest(t.name, file.filename)
+        return ingest(t.name, file.filename, folder_id)
     except parsers.UnsupportedFile as e:
         raise HTTPException(422, str(e))
     finally:
@@ -54,41 +64,125 @@ def remove(doc_id: int):
     return {"ok": True}
 
 
+class FolderIn(BaseModel):
+    name: str
+    parent_id: int | None = None
+
+
+class FolderPatch(BaseModel):
+    name: str | None = None
+    parent_id: int | None = None
+    move_to_root: bool = False
+
+
+class DocPatch(BaseModel):
+    folder_id: int | None = None
+
+
+@app.get("/api/folders")
+def folders():
+    return store.list_folders()
+
+
+@app.post("/api/folders")
+def create_folder(body: FolderIn):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "Folder name is required")
+    if body.parent_id is not None and not store.folder_exists(body.parent_id):
+        raise HTTPException(404, "Parent folder not found")
+    return {"id": store.add_folder(name, body.parent_id), "name": name, "parent_id": body.parent_id}
+
+
+@app.patch("/api/folders/{fid}")
+def patch_folder(fid: int, body: FolderPatch):
+    if not store.folder_exists(fid):
+        raise HTTPException(404, "Folder not found")
+    if body.name is not None and not body.name.strip():
+        raise HTTPException(422, "Folder name is required")
+    if body.parent_id is not None or body.move_to_root:
+        if body.parent_id is not None and (body.parent_id in store.descendants(fid) or not store.folder_exists(body.parent_id)):
+            raise HTTPException(422, "A folder cannot be moved into itself or its own subfolders")
+        store.update_folder(fid, body.name and body.name.strip(), None if body.move_to_root else body.parent_id)
+    else:
+        store.update_folder(fid, body.name and body.name.strip())
+    return {"ok": True}
+
+
+@app.delete("/api/folders/{fid}")
+def remove_folder(fid: int):
+    store.delete_folder(fid)
+    return {"ok": True}
+
+
+@app.patch("/api/documents/{doc_id}")
+def patch_doc(doc_id: int, body: DocPatch):
+    if not store.get_doc(doc_id):
+        raise HTTPException(404, "Not found")
+    if body.folder_id is not None and not store.folder_exists(body.folder_id):
+        raise HTTPException(404, "Folder not found")
+    store.move_doc(doc_id, body.folder_id)
+    return {"ok": True}
+
+
+def _scope(folder_id: int | None):
+    return None if folder_id is None else store.doc_ids_in(folder_id)
+
+
 @app.get("/api/search")
-def search(q: str, limit: int = 5):
-    return [{k: v for k, v in h.items() if k != "text"} for h in store.search(q, limit)]
+def search(q: str, limit: int = 5, folder_id: int | None = None):
+    return [{k: v for k, v in h.items() if k != "text"} for h in store.search(q, limit, _scope(folder_id))]
 
 
 class Ask(BaseModel):
     question: str
     history: list[dict] = []
+    folder_id: int | None = None
 
 
 @app.post("/api/ask")
 def ask(body: Ask):
     try:
-        return ai.answer(body.question, store.search(body.question, 5))
+        return ai.answer(body.question, store.search(body.question, 5, _scope(body.folder_id)), body.history)
     except Exception as e:
         raise HTTPException(502, ai.describe_error(e))
 
 
 @app.get("/api/documents/{doc_id}/insights")
 def doc_insights(doc_id: int):
+    """Instant, offline insights (keywords, table stats, preview)."""
     doc = store.get_doc(doc_id)
     if not doc:
         raise HTTPException(404, "Not found")
-    out = insights.build(doc)
+    return insights.build(doc)
+
+
+@app.get("/api/documents/{doc_id}/summary")
+def doc_summary(doc_id: int):
+    """Slower AI summary, fetched separately so the dashboard never waits on the model."""
+    doc = store.get_doc(doc_id)
+    if not doc:
+        raise HTTPException(404, "Not found")
     try:
-        out["ai_summary"] = ai.summarize(doc["text"])
-    except Exception as e:  # bad token / network: keep the dashboard working
-        out["ai_summary"] = None
-        out["ai_error"] = ai.describe_error(e)
-    return out
+        return {"ai_summary": ai.summarize(doc["text"]), "ai_error": None}
+    except Exception as e:  # bad token / limits / network: the dashboard keeps working
+        return {"ai_summary": None, "ai_error": ai.describe_error(e)}
+
+
+class KeyIn(BaseModel):
+    key: str
+    label: str = ""
+
+
+class KeyPatch(BaseModel):
+    enabled: bool | None = None
+    label: str | None = None
 
 
 class SettingsIn(BaseModel):
-    openrouter_key: str | None = None
     model: str | None = None
+    model_mode: str | None = None
+    prefer_free: bool | None = None
 
 
 @app.get("/api/settings")
@@ -98,9 +192,59 @@ def get_settings():
 
 @app.put("/api/settings")
 def put_settings(body: SettingsIn):
-    settings.save(openrouter_key=body.openrouter_key.strip() if body.openrouter_key is not None else None,
-                  model=body.model.strip() if body.model else None)
+    if body.model and body.model.strip():
+        settings.set_model(body.model.strip())
+    settings.set_prefs(body.model_mode, body.prefer_free)
     return settings.public()
+
+
+@app.post("/api/keys")
+def add_key(body: KeyIn):
+    if len(body.key.strip()) < 8:
+        raise HTTPException(422, "That does not look like an API token.")
+    settings.add_key(body.label, body.key)
+    return settings.public()
+
+
+@app.patch("/api/keys/{kid}")
+def patch_key(kid: str, body: KeyPatch):
+    settings.update_key(kid, body.enabled, body.label)
+    return settings.public()
+
+
+@app.delete("/api/keys/{kid}")
+def delete_key(kid: str):
+    settings.remove_key(kid)
+    return settings.public()
+
+
+_status_cache: dict = {}
+
+
+@app.get("/api/usage")
+def usage():
+    """Per-key token counters (local, exact) plus live balance from OpenRouter (cached 4 s)."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    u, now = settings.usage(), time.time()
+    keys = [k for k in settings.all_keys()]
+
+    def remote(k):
+        c = _status_cache.get(k["id"])
+        if not c or now - c[0] > 4 or c[2] != k["key"]:
+            c = (now, ai.key_status(k), k["key"]); _status_cache[k["id"]] = c
+        return c[1]
+
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        remotes = list(ex.map(remote, keys)) if keys else []
+    out = []
+    for k, rm in zip(keys, remotes):
+        s = u.get(k["id"], {})
+        out.append({"id": k["id"], "label": k["label"], "enabled": k["enabled"],
+                    "requests": s.get("requests", 0), "prompt_tokens": s.get("prompt_tokens", 0),
+                    "completion_tokens": s.get("completion_tokens", 0), "errors": s.get("errors", 0),
+                    "last_error": s.get("last_error"), "exhausted": s.get("exhausted_until", 0) > now, "remote": rm})
+    return {"keys": out, "total_tokens": sum(x["prompt_tokens"] + x["completion_tokens"] for x in out), "at": now}
 
 
 @app.get("/api/models")
@@ -111,20 +255,39 @@ def models():
         raise HTTPException(502, f"Could not load models from OpenRouter: {e}")
 
 
+def _images_for(question: str, hits: list[dict], scope: list[int] | None) -> list[str]:
+    """Original images worth showing a vision model: image files that matched, or recent ones if the user asks about images."""
+    docs = {h["doc_id"]: h for h in hits if h.get("kind") in store.IMAGE_KINDS}
+    if router.wants_images(question):
+        for d in store.recent_images(3, scope):
+            docs.setdefault(d["id"], {"doc_id": d["id"], "kind": d["kind"]})
+    out = []
+    for did, h in list(docs.items())[:3]:
+        p = store.image_path(did, h["kind"])
+        if os.path.exists(p) and (uri := ai.shrink_image(p)):
+            out.append(uri)
+    return out
+
+
 @app.post("/api/ask/stream")
 def ask_stream(body: Ask):
     """Server-sent events: one `sources` event, many `token` events, then `done` (or `error`)."""
     import json
 
-    hits = store.search(body.question, 5)
+    scope = _scope(body.folder_id)
+    hits = store.search(body.question, 5, scope)
+    images = _images_for(body.question, hits, scope)
 
     def gen():
         ev = lambda o: f"data: {json.dumps(o)}\n\n"
         yield ev({"type": "sources", "sources": sorted({h["name"] for h in hits})})
+        meta: dict = {}
         try:
-            for piece in ai.stream_answer(body.question, hits, body.history):
+            for piece in ai.stream_answer(body.question, hits, body.history, meta, images):
                 yield ev({"type": "token", "text": piece})
-            yield ev({"type": "done", "model": settings.model() if settings.api_key() else None})
+            yield ev({"type": "done", "model": meta.get("model"), "reason": meta.get("reason"), "key": meta.get("key"),
+                      "tokens": meta.get("tokens"), "switched": meta.get("switched", 0), "skipped": meta.get("skipped", 0),
+                      "images": len(images)})
         except Exception as e:
             yield ev({"type": "error", "message": ai.describe_error(e)})
 

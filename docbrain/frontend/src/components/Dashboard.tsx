@@ -1,6 +1,7 @@
 import { BarChart3, Database, FileText, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { insights as getInsights, type Doc, type Insights } from '@/api'
+import { insights as getInsights, summary as getSummary, type Doc, type Insights } from '@/api'
+import { Rich } from '@/components/Rich'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 const ACTIONS = ['Summarize', 'Key figures and dates', 'Action items and decisions']
@@ -8,10 +9,16 @@ const ACTIONS = ['Summarize', 'Key figures and dates', 'Action items and decisio
 export function Dashboard({ docs, selected, onAsk }: { docs: Doc[]; selected: number | null; onAsk: (q: string) => void }) {
   const [data, setData] = useState<Insights | null>(null)
   const [err, setErr] = useState('')
+  const [ai, setAi] = useState<{ ai_summary: string | null; ai_error: string | null } | 'loading' | null>(null)
 
   useEffect(() => {
-    setData(null); setErr('')
-    if (selected != null) getInsights(selected).then(setData).catch((e) => setErr(e.message))
+    setData(null); setErr(''); setAi(null)
+    if (selected == null) return
+    let live = true
+    getInsights(selected).then((d) => live && setData(d)).catch((e) => live && setErr(e.message))
+    setAi('loading')
+    getSummary(selected).then((a) => live && setAi(a)).catch(() => live && setAi(null))
+    return () => { live = false }
   }, [selected])
 
   const byKind = docs.reduce<Record<string, number>>((a, d) => ({ ...a, [d.kind]: (a[d.kind] ?? 0) + 1 }), {})
@@ -62,8 +69,9 @@ export function Dashboard({ docs, selected, onAsk }: { docs: Doc[]; selected: nu
           <CardContent className="space-y-3 text-sm">
             {err && <p role="alert" className="text-red-400">{err}</p>}
             {!data && !err && <p className="text-muted-foreground">{docs.length ? 'Loading…' : 'Select a document to see keywords, statistics and an AI summary.'}</p>}
-            {data?.ai_error && <p role="alert" className="rounded-lg bg-amber-500/10 p-3 text-amber-300">{data.ai_error}</p>}
-            {data?.ai_summary && <p className="rounded-lg border border-primary/30 bg-primary/10 p-3">{data.ai_summary}</p>}
+            {ai === 'loading' && <p className="animate-pulse text-xs text-muted-foreground">Writing AI summary…</p>}
+            {ai && ai !== 'loading' && ai.ai_error && <p role="alert" className="rounded-lg bg-amber-500/10 p-3 text-amber-300">{ai.ai_error}</p>}
+            {ai && ai !== 'loading' && ai.ai_summary && <div className="md rounded-lg border border-primary/30 bg-primary/10 p-3"><Rich>{ai.ai_summary}</Rich></div>}
             {data && (
               <>
                 <div className="flex flex-wrap gap-1.5">

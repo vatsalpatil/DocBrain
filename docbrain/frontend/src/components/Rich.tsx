@@ -1,8 +1,23 @@
 import { Download, FileDown, FileText } from 'lucide-react'
-import { isValidElement, useEffect, useId, useState, type ReactNode } from 'react'
+import { isValidElement, lazy, Suspense, useEffect, useId, useState, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { downloadExport, saveBlob } from '@/api'
+import type { ChartSpec } from '@/components/Visuals'
+
+const parseJson = <T,>(src: string): T | null => { try { return JSON.parse(src) as T } catch { return null } }
+
+// recharts is large: load it only when an answer actually contains a chart or KPI block
+const Visuals = lazy(() => import('@/components/Visuals').then((m) => ({ default: ({ kind, body }: { kind: 'kpi' | 'chart'; body: string }) => {
+  if (kind === 'kpi') { const k = parseJson<Parameters<typeof m.KpiGrid>[0]['items']>(body); return Array.isArray(k) && k.length ? <m.KpiGrid items={k} /> : <Raw kind="KPI" body={body} /> }
+  const c = parseJson<ChartSpec>(body)
+  return c && Array.isArray(c.data) && c.data.length ? <m.ChartBlock spec={c} /> : <Raw kind="chart" body={body} />
+} })))
+
+/** While the model is still streaming the JSON is incomplete: show a placeholder instead of an error. */
+function Raw({ kind, body }: { kind: string; body: string }) {
+  return <details className="text-xs text-muted-foreground"><summary className="animate-pulse">Building {kind}…</summary><pre>{body}</pre></details>
+}
 
 const MIME: Record<string, string> = { md: 'text/markdown', txt: 'text/plain', csv: 'text/csv;charset=utf-8', json: 'application/json', html: 'text/html' }
 
@@ -56,6 +71,8 @@ const components: Components = {
     const cls = isValidElement(el) ? ((el.props as { className?: string }).className ?? '') : ''
     const body = text(children).replace(/\n$/, '')
     if (cls.includes('language-mermaid')) return <Mermaid code={body} />
+    if (cls.includes('language-kpi') || cls.includes('language-chart'))
+      return <Suspense fallback={<p className="animate-pulse text-xs text-muted-foreground">Loading visuals…</p>}><Visuals kind={cls.includes('language-kpi') ? 'kpi' : 'chart'} body={body} /></Suspense>
     const f = cls.match(/language-file:(\S+)/)
     if (f) return <FileCard name={f[1]} content={body} />
     return <pre>{children}</pre>
@@ -75,7 +92,7 @@ export function ExportBar({ content }: { content: string }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
       <FileDown className="size-3.5" />
-      {['docx', 'pdf', 'md', ...(hasTable ? ['xlsx', 'csv'] : [])].map((f) => (
+      {['docx', 'pptx', 'pdf', 'md', 'txt', ...(hasTable ? ['xlsx', 'csv'] : [])].map((f) => (
         <button key={f} disabled={!!busy} onClick={() => go(f)} className="rounded-full border border-border px-2 py-0.5 uppercase hover:border-primary hover:text-foreground disabled:opacity-50">{busy === f ? '…' : f}</button>
       ))}
     </div>

@@ -5,13 +5,13 @@ import { ACCEPT, askStream, transcribe } from '@/api'
 import { useRecorder } from '@/lib/useRecorder'
 import { cn } from '@/lib/utils'
 
-type Msg = { role: 'user' | 'assistant'; text: string; sources?: string[]; model?: string | null; error?: boolean }
+type Msg = { role: 'user' | 'assistant'; text: string; sources?: string[]; model?: string | null; reason?: string | null; key?: string | null; skipped?: number; images?: number; tokens?: number | null; switched?: number; error?: boolean }
 
 const STARTERS = ['Summarize my documents', 'What are the key numbers or dates?', 'List action items as a table I can download', 'Draw a flow diagram of the main process']
 
-type Props = { hasDocs: boolean; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => void }
+type Props = { hasDocs: boolean; folderId: number | null; folderName: string | null; onClearFolder: () => void; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => void }
 
-export function Chat({ hasDocs, pending, onPendingUsed, onFiles }: Props) {
+export function Chat({ hasDocs, folderId, folderName, onClearFolder, pending, onPendingUsed, onFiles }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
@@ -56,9 +56,9 @@ export function Chat({ hasDocs, pending, onPendingUsed, onFiles }: Props) {
       await askStream(question, history, (e) => {
         if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }))
         else if (e.type === 'token') patchLast((m) => ({ ...m, text: m.text + e.text }))
-        else if (e.type === 'done') patchLast((m) => ({ ...m, model: e.model }))
-        else patchLast((m) => ({ ...m, text: m.text || e.message, error: true }))
-      }, ctl.signal)
+        else if (e.type === 'done') { patchLast((m) => ({ ...m, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images })); window.dispatchEvent(new Event('usage-changed')) }
+        else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
+      }, ctl.signal, folderId)
     } catch (err) {
       if ((err as Error).name !== 'AbortError') patchLast((m) => ({ ...m, text: (err as Error).message, error: true }))
     }
@@ -100,7 +100,7 @@ export function Chat({ hasDocs, pending, onPendingUsed, onFiles }: Props) {
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="text-muted-foreground">Sources</span>
                     {m.sources.map((s) => <span key={s} className="rounded-full border border-border bg-muted px-2 py-0.5">{s}</span>)}
-                    {m.model && <span className="text-muted-foreground">· {m.model}</span>}
+                    {m.model && <span className="text-muted-foreground" title={m.reason ?? ''}>· {m.model}{m.reason ? ` (${m.reason})` : ''}{m.skipped ? ` · tried ${m.skipped} other model${m.skipped > 1 ? 's' : ''} first` : ''}{m.images ? ` · ${m.images} image${m.images > 1 ? 's' : ''} sent` : ''}{m.key ? ` · key: ${m.key}` : ''}{m.tokens ? ` · ${m.tokens.toLocaleString()} tokens` : ''}{m.switched ? ` · switched keys ${m.switched}×` : ''}</span>}
                   </div>
                 )}
                 {!!m.text && !(busy && last) && (
@@ -115,6 +115,10 @@ export function Chat({ hasDocs, pending, onPendingUsed, onFiles }: Props) {
         })}
         <div ref={end} />
       </div>
+      {folderName && (
+        <p className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">Searching only in <b className="text-foreground">{folderName}</b>
+          <button onClick={onClearFolder} className="rounded-full border border-border px-2 hover:text-foreground">search all documents</button></p>
+      )}
       {micError && <p role="alert" className="mb-1 text-xs text-red-400">{micError}</p>}
       {recording && <p role="status" className="mb-1 flex items-center gap-2 text-xs text-red-300"><span className="size-2 animate-pulse rounded-full bg-red-500" />Recording {seconds}s - click the mic again to stop</p>}
       <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className="glass mb-2 flex items-end gap-2 rounded-2xl border border-border p-2 focus-within:border-primary">

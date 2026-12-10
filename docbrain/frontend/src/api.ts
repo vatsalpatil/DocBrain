@@ -1,7 +1,8 @@
-export type Doc = { id: number; name: string; kind: string; chars: number; added: number }
+export type Doc = { id: number; name: string; kind: string; chars: number; added: number; folder_id: number | null }
+export type Folder = { id: number; name: string; parent_id: number | null }
 export type NumStat = { count: number; min: number; max: number; mean: number; sum: number }
 export type Insights = {
-  id: number; name: string; chars: number; keywords: string[]; preview: string; ai_summary: string | null; ai_error?: string
+  id: number; name: string; chars: number; keywords: string[]; preview: string
   table: { rows: number; columns: string[]; numeric: Record<string, NumStat> } | null
 }
 export type Answer = { answer: string; model: string | null; sources: { doc_id: number; name: string }[] }
@@ -15,31 +16,55 @@ async function j<T>(r: Response): Promise<T> {
 }
 
 export const listDocs = () => fetch('/api/documents').then(j<Doc[]>)
+const send = (method: string, url: string, body?: unknown) =>
+  fetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(j)
+export const listFolders = () => fetch('/api/folders').then(j<Folder[]>)
+export const createFolder = (name: string, parent_id: number | null) => send('POST', '/api/folders', { name, parent_id })
+export const renameFolder = (id: number, name: string) => send('PATCH', `/api/folders/${id}`, { name })
+export const moveFolder = (id: number, parent_id: number | null) => send('PATCH', `/api/folders/${id}`, parent_id == null ? { move_to_root: true } : { parent_id })
+export const deleteFolder = (id: number) => send('DELETE', `/api/folders/${id}`)
+export const moveDoc = (id: number, folder_id: number | null) => send('PATCH', `/api/documents/${id}`, { folder_id })
 export const deleteDoc = (id: number) => fetch(`/api/documents/${id}`, { method: 'DELETE' }).then(j)
 export const insights = (id: number) => fetch(`/api/documents/${id}/insights`).then(j<Insights>)
+export const summary = (id: number) => fetch(`/api/documents/${id}/summary`).then(j<{ ai_summary: string | null; ai_error: string | null }>)
 export const ask = (question: string) =>
   fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }) }).then(j<Answer>)
 
-export function upload(file: File) {
+export function upload(file: File, folderId: number | null = null) {
   if (file.size > MAX_MB * 1024 * 1024) return Promise.reject(new Error(`${file.name}: larger than ${MAX_MB} MB`))
   const f = new FormData()
   f.append('file', file)
+  if (folderId != null) f.append('folder_id', String(folderId))
   return fetch('/api/upload', { method: 'POST', body: f }).then(j)
 }
 
-export type Settings = { has_key: boolean; key_hint: string; model: string }
+export type KeyInfo = { id: string; label: string; hint: string; enabled: boolean; exhausted: boolean }
+export type Settings = { keys: KeyInfo[]; has_key: boolean; model: string; model_mode: 'auto' | 'manual'; prefer_free: boolean }
 export const getSettings = () => fetch('/api/settings').then(j<Settings>)
-export const saveSettings = (s: { openrouter_key?: string; model?: string }) =>
-  fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).then(j<Settings>)
+export const saveSettings = (body: { model?: string; model_mode?: 'auto' | 'manual'; prefer_free?: boolean }) =>
+  fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(j<Settings>)
+export const addKey = (key: string, label: string) =>
+  fetch('/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, label }) }).then(j<Settings>)
+export const patchKey = (id: string, body: { enabled?: boolean; label?: string }) =>
+  fetch(`/api/keys/${id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(j<Settings>)
+export const removeKey = (id: string) => fetch(`/api/keys/${id}`, { method: 'DELETE' }).then(j<Settings>)
 
-export type ModelInfo = { id: string; name: string; free: boolean; context: number | null }
+export type KeyUsage = {
+  id: string; label: string; enabled: boolean; requests: number; prompt_tokens: number; completion_tokens: number
+  errors: number; last_error: string | null; exhausted: boolean
+  remote: { ok: boolean; error?: string; limit?: number | null; remaining?: number | null; usage?: number; daily?: number; free_tier?: boolean }
+}
+export type Usage = { keys: KeyUsage[]; total_tokens: number; at: number }
+export const getUsage = () => fetch('/api/usage').then(j<Usage>)
+
+export type ModelInfo = { id: string; name: string; free: boolean; context: number | null; input?: string[] }
 export const listModels = () => fetch('/api/models').then(j<ModelInfo[]>)
 
 
 export type StreamEvent =
   | { type: 'sources'; sources: string[] }
   | { type: 'token'; text: string }
-  | { type: 'done'; model: string | null }
+  | { type: 'done'; model: string | null; reason?: string | null; key?: string | null; tokens?: number | null; switched?: number; skipped?: number; images?: number }
   | { type: 'error'; message: string }
 
 /** Streams an answer; calls onEvent for every server-sent event. Abort with the signal. */
@@ -48,10 +73,11 @@ export async function askStream(
   history: { role: string; content: string }[],
   onEvent: (e: StreamEvent) => void,
   signal?: AbortSignal,
+  folderId: number | null = null,
 ) {
   const r = await fetch('/api/ask/stream', {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, history }),
+    body: JSON.stringify({ question, history, folder_id: folderId }),
   })
   if (!r.ok || !r.body) throw new Error(`Request failed (${r.status})`)
   const reader = r.body.getReader()

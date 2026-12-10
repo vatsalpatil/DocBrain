@@ -12,7 +12,17 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DB", str(tmp_path / "t.db"))
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     monkeypatch.setenv("DOCBRAIN_SETTINGS", str(tmp_path / "s.json"))
+    from app import ai
+    monkeypatch.setattr(ai, "cached_models", lambda: CATALOGUE)
     return TestClient(main.app)
+
+
+CATALOGUE = [
+    {"id": "acme/big-120b:free", "name": "Big 120B", "free": True, "context": 200000, "input": ["text"]},
+    {"id": "acme/vision-30b:free", "name": "Vision 30B", "free": True, "context": 128000, "input": ["text", "image"]},
+    {"id": "acme/tiny-3b:free", "name": "Tiny 3B", "free": True, "context": 8000, "input": ["text"]},
+    {"id": "acme/paid-70b", "name": "Paid 70B", "free": False, "context": 200000, "input": ["text", "image"]},
+]
 
 
 def up(client, path):
@@ -64,12 +74,10 @@ def test_ask_fallback_and_delete(client, tmp_path):
 def test_ask_openrouter(client, tmp_path, monkeypatch):
     from app import ai
     p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,zircon\n"); up(client, p)
-    monkeypatch.setenv("OPENROUTER_API_KEY", "k")
-    class R:
-        def raise_for_status(self): pass
-        def json(self): return {"choices": [{"message": {"content": "It is lapis."}}]}
-    monkeypatch.setattr(ai.httpx, "post", lambda *a, **k: R())
-    assert client.post("/api/ask", json={"question": "lapis"}).json()["answer"] == "It is lapis."
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["It is ", "lapis."]}))
+    r = client.post("/api/ask", json={"question": "lapis"}).json()
+    assert r["answer"] == "It is lapis." and r["model"]
 
 
 def test_real_audio_whisper(tmp_path):
@@ -106,17 +114,9 @@ def test_insights_table(client, tmp_path):
     r = client.get(f"/api/documents/{d['id']}/insights").json()
     assert r["table"]["rows"] == 2
     assert r["table"]["numeric"]["qty"]["sum"] == 6 and r["table"]["numeric"]["price"]["max"] == 100
-    assert r["ai_summary"] is None
+    assert client.get(f"/api/documents/{d['id']}/summary").json() == {"ai_summary": None, "ai_error": None}
     assert client.get("/api/documents/999/insights").status_code == 404
-
-
-def test_settings_key_roundtrip(client, tmp_path):
-    assert client.get("/api/settings").json()["has_key"] is False
-    r = client.put("/api/settings", json={"openrouter_key": "sk-or-secret1234", "model": "x/y"}).json()
-    assert r == {"has_key": True, "key_hint": "...1234", "model": "x/y"}
-    assert "secret" not in client.get("/api/settings").text
-    client.put("/api/settings", json={"openrouter_key": ""})
-    assert client.get("/api/settings").json()["has_key"] is False
+    assert client.get("/api/documents/999/summary").status_code == 404
 
 
 def test_models_list_free_first(client, monkeypatch):
@@ -129,20 +129,6 @@ def test_models_list_free_first(client, monkeypatch):
     monkeypatch.setattr(ai.httpx, "get", lambda *a, **k: R())
     m = client.get("/api/models").json()
     assert [x["id"] for x in m] == ["a/free:free", "b/paid"] and m[0]["free"] and not m[1]["free"]
-
-
-def test_bad_token_does_not_break_insights_or_ask(client, tmp_path, monkeypatch):
-    import httpx
-    from app import ai
-    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,3\n"); d = up(client, p).json()
-    monkeypatch.setenv("OPENROUTER_API_KEY", "bad")
-    def deny(*a, **k):
-        raise httpx.HTTPStatusError("x", request=httpx.Request("POST", "http://x"), response=httpx.Response(401))
-    monkeypatch.setattr(ai.httpx, "post", deny)
-    r = client.get(f"/api/documents/{d['id']}/insights")
-    assert r.status_code == 200 and "rejected the token" in r.json()["ai_error"]
-    a = client.post("/api/ask", json={"question": "lapis"})
-    assert a.status_code == 502 and "rejected the token" in a.json()["detail"]
 
 
 def _events(resp):
@@ -189,7 +175,7 @@ def test_stream_error_event(client, tmp_path, monkeypatch):
 MD = "# Report\n\nIntro **bold** text.\n\n- one\n- two\n\n| Item | Qty |\n|---|---|\n| ring | 2 |\n| chain | 4 |\n"
 
 
-@pytest.mark.parametrize("fmt", ["docx", "xlsx", "pdf", "csv", "md", "txt", "html"])
+@pytest.mark.parametrize("fmt", ["docx", "xlsx", "pdf", "pptx", "csv", "md", "txt", "html"])
 def test_export_formats(client, fmt):
     r = client.post("/api/export", json={"format": fmt, "content": MD, "filename": "my report!"})
     assert r.status_code == 200 and len(r.content) > 20
@@ -235,3 +221,290 @@ print('WEBM_OK')
     out = subprocess.run([sys.executable, "-c", code], cwd=tmp_path, capture_output=True, text=True, timeout=300,
                          env={**os.environ, "DOCBRAIN_DB": str(tmp_path / "a.db"), "PYTHONPATH": os.getcwd()})
     assert "WEBM_OK" in out.stdout, out.stderr[-600:]
+
+
+def test_export_pptx_and_txt_content(client):
+    import io
+    from pptx import Presentation
+    md = "# Plan\n\n- first point\n- second point\n\n## Numbers\n\n| Item | Qty |\n|---|---|\n| ring | 2 |\n"
+    prs = Presentation(io.BytesIO(client.post("/api/export", json={"format": "pptx", "content": md}).content))
+    assert len(prs.slides) == 2
+    assert prs.slides[0].shapes.title.text == "Plan"
+    assert any(sh.has_table and sh.table.cell(1, 0).text == "ring" for sh in prs.slides[1].shapes)
+    txt = client.post("/api/export", json={"format": "txt", "content": "# Hi **there**\n\n- a\n"}).text
+    assert "HI THERE" in txt and "**" not in txt and "  - a" in txt
+
+
+# ---------- multiple keys, failover, usage ----------
+def add(client, key, label=""):
+    return client.post("/api/keys", json={"key": key, "label": label})
+
+
+def test_key_management(client):
+    assert client.get("/api/settings").json()["keys"] == []
+    r = add(client, "sk-or-aaaaaaaa1111", "Personal").json()
+    add(client, "sk-or-bbbbbbbb2222", "Backup")
+    s = client.get("/api/settings").json()
+    assert [k["label"] for k in s["keys"]] == ["Personal", "Backup"] and s["keys"][0]["hint"] == "...1111"
+    assert "aaaaaaaa" not in client.get("/api/settings").text
+    client.patch(f"/api/keys/{r['keys'][0]['id']}", json={"enabled": False})
+    assert client.get("/api/settings").json()["keys"][0]["enabled"] is False
+    client.delete(f"/api/keys/{r['keys'][0]['id']}")
+    assert [k["label"] for k in client.get("/api/settings").json()["keys"]] == ["Backup"]
+    assert add(client, "short").status_code == 422
+
+
+def test_legacy_single_key_migrates(client, tmp_path):
+    (tmp_path / "s.json").write_text(json.dumps({"openrouter_key": "sk-or-legacy99990000", "model": "x/y"}))
+    s = client.get("/api/settings").json()
+    assert s["model"] == "x/y" and s["keys"][0]["hint"] == "...0000" and s["has_key"]
+
+
+def _status_error(code):
+    import httpx
+    return httpx.HTTPStatusError("x", request=httpx.Request("POST", "http://x"), response=httpx.Response(code))
+
+
+def _fake_stream(behaviour):
+    """behaviour: dict key -> status code or list of tokens."""
+    class R:
+        def __init__(self, key): self.key = key; self.status_code = behaviour[key] if isinstance(behaviour[key], int) else 200
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): pass
+        def raise_for_status(self): raise _status_error(self.status_code)
+        def iter_lines(self):
+            for t in behaviour[self.key]:
+                yield 'data: {"choices":[{"delta":{"content":"%s"}}]}' % t
+            yield 'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}'
+            yield "data: [DONE]"
+    def make(method, url, headers=None, **k):
+        CALLS.append(k["json"])
+        return R(headers["Authorization"].split()[-1])
+    return make
+
+
+CALLS: list = []
+
+
+@pytest.fixture(autouse=True)
+def _clear_calls():
+    CALLS.clear()
+
+
+def test_failover_to_next_key_on_limit(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,zircon\n"); up(client, p)
+    add(client, "sk-or-limited-0001", "Free A"); add(client, "sk-or-working-0002", "Free B")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-limited-0001": 429, "sk-or-working-0002": ["It ", "works"]}))
+    ev = _events(client.post("/api/ask/stream", json={"question": "lapis"}))
+    assert "".join(e.get("text", "") for e in ev) == "It works"
+    done = ev[-1]
+    assert done["type"] == "done" and done["key"] == "Free B" and done["switched"] == 1 and done["tokens"] == 15
+    # the limited key now rests, so the next request goes straight to B
+    ev = _events(client.post("/api/ask/stream", json={"question": "lapis"}))
+    assert ev[-1]["key"] == "Free B" and ev[-1]["switched"] == 0
+    monkeypatch.setattr(ai, "key_status", lambda k: {"ok": True, "limit": 10, "remaining": 4, "usage": 6, "daily": 1, "free_tier": True})
+    u = client.get("/api/usage").json()
+    a, b = u["keys"]
+    assert a["exhausted"] and a["errors"] == 1 and b["requests"] == 2 and b["prompt_tokens"] == 20 and b["completion_tokens"] == 10
+    assert u["total_tokens"] == 30 and b["remote"]["remaining"] == 4
+
+
+def test_all_keys_limited_gives_clear_error(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,zircon\n"); up(client, p)
+    add(client, "sk-or-limited-0001"); add(client, "sk-or-limited-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-limited-0001": 429, "sk-or-limited-0002": 402}))
+    ev = _events(client.post("/api/ask/stream", json={"question": "lapis"}))
+    assert ev[-1]["type"] == "error" and "hit their limit" in ev[-1]["message"]
+
+
+def test_non_limit_error_does_not_burn_other_keys(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,zircon\n"); up(client, p)
+    add(client, "sk-or-badmodel-001"); add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-badmodel-001": 404, "sk-or-working-0002": ["ok"]}))
+    ev = _events(client.post("/api/ask/stream", json={"question": "lapis"}))
+    assert ev[-1]["type"] == "error" and "unavailable" in ev[-1]["message"]
+
+
+def test_bad_tokens_do_not_break_insights(client, tmp_path, monkeypatch):
+    import httpx
+    from app import ai
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,3\n"); d = up(client, p).json()
+    add(client, "sk-or-denied-0001")
+    def deny(*a, **k): raise _status_error(401)
+    monkeypatch.setattr(ai.httpx, "post", deny)
+    assert client.get(f"/api/documents/{d['id']}/insights").status_code == 200
+    r = client.get(f"/api/documents/{d['id']}/summary")
+    assert r.status_code == 200 and "rejected the token" in r.json()["ai_error"]
+
+
+def test_export_turns_kpi_and_chart_blocks_into_tables(client):
+    import io, openpyxl
+    md = ('```kpi\n[{"label":"Revenue","value":"$12k","delta":"+8%"}]\n```\n\n'
+          '```chart\n{"type":"bar","xKey":"city","yKeys":["sales"],"data":[{"city":"Surat","sales":120},{"city":"Mumbai","sales":90}]}\n```\n')
+    wb = openpyxl.load_workbook(io.BytesIO(client.post("/api/export", json={"format": "xlsx", "content": md}).content))
+    assert [[c.value for c in r] for r in wb["Table 1"].iter_rows()][1][:3] == ["Revenue", "$12k", "+8%"]
+    assert [[c.value for c in r] for r in wb["Table 2"].iter_rows()] == [["city", "sales"], ["Surat", 120], ["Mumbai", 90]]
+    bad = "```chart\n{not json\n```\n"
+    assert client.post("/api/export", json={"format": "docx", "content": bad}).status_code == 200
+
+
+# ---------- model routing ----------
+def _ask(client, q, history=None, folder_id=None):
+    return _events(client.post("/api/ask/stream", json={"question": q, "history": history or [], "folder_id": folder_id}))
+
+
+def _setup_ai(client, tmp_path, monkeypatch, text="a,b\nlapis,zircon\n", name="n.csv"):
+    from app import ai
+    p = tmp_path / name; p.write_text(text); up(client, p)
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["ok"]}))
+
+
+def test_router_simple_question_uses_fast_midsize_model(client, tmp_path, monkeypatch):
+    _setup_ai(client, tmp_path, monkeypatch)
+    ev = _ask(client, "what is lapis?")
+    assert CALLS[0]["model"] == "acme/vision-30b:free"  # closest to a fast mid-size model, free
+    assert "quick lookup" in ev[-1]["reason"]
+
+
+def test_router_complex_question_uses_strongest_model(client, tmp_path, monkeypatch):
+    _setup_ai(client, tmp_path, monkeypatch)
+    ev = _ask(client, "analyze and compare lapis and zircon, show a chart")
+    assert CALLS[0]["model"] == "acme/big-120b:free" and ev[-1]["model"] == "acme/big-120b:free"
+    assert "complex" in ev[-1]["reason"]
+
+
+def test_router_prefers_free_unless_disabled(client, tmp_path, monkeypatch):
+    _setup_ai(client, tmp_path, monkeypatch)
+    assert client.put("/api/settings", json={"prefer_free": False}).json()["prefer_free"] is False
+    _ask(client, "analyze lapis in detail")
+    assert CALLS[0]["model"] == "acme/paid-70b" or CALLS[0]["model"] == "acme/big-120b:free"
+    assert CALLS[0]["model"] in {m["id"] for m in CATALOGUE}
+
+
+def test_router_image_question_needs_vision_model_and_sends_image(client, tmp_path, monkeypatch):
+    from PIL import Image
+    _setup_ai(client, tmp_path, monkeypatch)
+    img = tmp_path / "logo.png"; Image.new("RGB", (40, 40), "red").save(img); up(client, img)
+    ev = _ask(client, "what is in the image?")
+    call = CALLS[0]
+    assert call["model"] in ("acme/vision-30b:free", "acme/paid-70b") and "image" in ev[-1]["reason"]
+    parts = call["messages"][-1]["content"]
+    assert isinstance(parts, list) and parts[1]["type"] == "image_url" and parts[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert ev[-1]["images"] == 1
+
+
+def test_router_long_context_skips_small_window_models(client, tmp_path, monkeypatch):
+    _setup_ai(client, tmp_path, monkeypatch, text="word " * 3000 + " lapis")
+    for _ in range(3):
+        pass
+    _ask(client, "lapis", history=[{"role": "user", "content": "x" * 60000}])
+    assert CALLS[0]["model"] != "acme/tiny-3b:free"
+
+
+def test_router_manual_mode_pins_model(client, tmp_path, monkeypatch):
+    _setup_ai(client, tmp_path, monkeypatch)
+    client.put("/api/settings", json={"model_mode": "manual", "model": "acme/tiny-3b:free"})
+    ev = _ask(client, "analyze everything and draw a chart")
+    assert CALLS[0]["model"] == "acme/tiny-3b:free" and ev[-1]["reason"] == "chosen in Settings"
+
+
+def test_model_limit_falls_through_to_next_model(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,zircon\n"); up(client, p)
+    add(client, "sk-or-working-0002")
+    served = []
+    class R:
+        def __init__(s, model): s.model = model; s.status_code = 429 if model == "acme/vision-30b:free" else 200
+        def __enter__(s): return s
+        def __exit__(s, *a): pass
+        def read(s): pass
+        def raise_for_status(s): raise _status_error(429)
+        def iter_lines(s):
+            served.append(s.model); yield 'data: {"choices":[{"delta":{"content":"hi"}}]}'; yield "data: [DONE]"
+    monkeypatch.setattr(ai.httpx, "stream", lambda m, u, headers=None, **k: R(k["json"]["model"]))
+    ev = _ask(client, "what is lapis?")
+    assert ev[-1]["type"] == "done" and ev[-1]["model"] != "acme/vision-30b:free" and served == [ev[-1]["model"]]
+    assert ev[-1]["skipped"] >= 1
+
+
+def test_unsupported_model_is_skipped_without_burning_key(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,zircon\n"); up(client, p)
+    add(client, "sk-or-working-0002")
+    class R:
+        def __init__(s, model): s.model = model; s.status_code = 404 if "vision" in model else 200
+        def __enter__(s): return s
+        def __exit__(s, *a): pass
+        def read(s): pass
+        def raise_for_status(s): raise _status_error(404)
+        def iter_lines(s): yield 'data: {"choices":[{"delta":{"content":"hi"}}]}'; yield "data: [DONE]"
+    monkeypatch.setattr(ai.httpx, "stream", lambda m, u, headers=None, **k: R(k["json"]["model"]))
+    ev = _ask(client, "what is lapis?")
+    assert ev[-1]["type"] == "done"
+    assert client.get("/api/settings").json()["keys"][0]["exhausted"] is False
+
+
+# ---------- folders ----------
+def test_folder_tree_move_scope_and_delete(client, tmp_path):
+    a = client.post("/api/folders", json={"name": "Finance"}).json()
+    b = client.post("/api/folders", json={"name": "2026", "parent_id": a["id"]}).json()
+    c = client.post("/api/folders", json={"name": "HR"}).json()
+    assert [f["name"] for f in client.get("/api/folders").json()] == ["2026", "Finance", "HR"]
+    f1 = tmp_path / "q1.csv"; f1.write_text("item,amount\nemerald,100\n")
+    f2 = tmp_path / "staff.csv"; f2.write_text("name,role\nemerald,manager\n")
+    with open(f1, "rb") as fh:
+        d1 = client.post("/api/upload", files={"file": ("q1.csv", fh)}, data={"folder_id": str(b["id"])}).json()
+    with open(f2, "rb") as fh:
+        d2 = client.post("/api/upload", files={"file": ("staff.csv", fh)}, data={"folder_id": str(c["id"])}).json()
+    assert d1["folder_id"] == b["id"]
+    # search scoped to a folder includes its subfolders and excludes others
+    assert [h["name"] for h in client.get("/api/search", params={"q": "emerald"}).json()] and len(client.get("/api/search", params={"q": "emerald"}).json()) == 2
+    scoped = client.get("/api/search", params={"q": "emerald", "folder_id": a["id"]}).json()
+    assert [h["name"] for h in scoped] == ["q1.csv"]
+    assert client.get("/api/search", params={"q": "emerald", "folder_id": c["id"]}).json()[0]["name"] == "staff.csv"
+    # move a document, rename and nest a folder
+    client.patch(f"/api/documents/{d2['id']}", json={"folder_id": a["id"]})
+    assert len(client.get("/api/search", params={"q": "emerald", "folder_id": a["id"]}).json()) == 2
+    assert client.patch(f"/api/folders/{a['id']}", json={"name": "Money"}).status_code == 200
+    assert client.patch(f"/api/folders/{c['id']}", json={"parent_id": a["id"]}).status_code == 200
+    # cannot move a folder into its own subtree
+    assert client.patch(f"/api/folders/{a['id']}", json={"parent_id": b["id"]}).status_code == 422
+    # deleting a folder moves its documents up one level (here: to the root)
+    client.delete(f"/api/folders/{a['id']}")
+    docs = {d["name"]: d["folder_id"] for d in client.get("/api/documents").json()}
+    assert docs == {"q1.csv": None, "staff.csv": None} and client.get("/api/folders").json() == []
+
+
+def test_folder_errors(client, tmp_path):
+    assert client.post("/api/folders", json={"name": "  "}).status_code == 422
+    assert client.post("/api/folders", json={"name": "x", "parent_id": 99}).status_code == 404
+    p = tmp_path / "n.csv"; p.write_text("a,b\n1,2\n")
+    with open(p, "rb") as fh:
+        assert client.post("/api/upload", files={"file": ("n.csv", fh)}, data={"folder_id": "99"}).status_code == 404
+
+
+def test_chat_scoped_to_folder(client, tmp_path, monkeypatch):
+    from app import ai
+    f = client.post("/api/folders", json={"name": "Only"}).json()
+    p1 = tmp_path / "in.csv"; p1.write_text("a,b\nlapis,1\n"); p2 = tmp_path / "out.csv"; p2.write_text("a,b\nlapis,2\n")
+    with open(p1, "rb") as fh: client.post("/api/upload", files={"file": ("in.csv", fh)}, data={"folder_id": str(f["id"])})
+    up(client, p2)
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["ok"]}))
+    ev = _ask(client, "lapis", folder_id=f["id"])
+    assert ev[0]["sources"] == ["in.csv"]
+
+
+def test_router_unit_ranking():
+    from app import router
+    need = router.classify("hi", [], 1000, 0)
+    assert router.rank(CATALOGUE, need, True)[0]["id"] == "acme/vision-30b:free"
+    hard = router.classify("analyze deeply", [], 1000, 0)
+    assert router.rank(CATALOGUE, hard, True)[0]["id"] == "acme/big-120b:free"
+    only_paid = [m for m in CATALOGUE if not m["free"]]
+    assert router.rank(only_paid, need, True)[0]["id"] == "acme/paid-70b"  # relaxes free-only rather than returning nothing

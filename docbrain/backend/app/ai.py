@@ -1,11 +1,17 @@
-"""Answer questions from retrieved chunks via OpenRouter (any model) with offline fallback."""
-import os
+"""Answer questions from retrieved chunks via OpenRouter, rotating across the configured API keys."""
+import base64
+import io
+import json as _json
+import time
 
 import httpx
 
-from . import settings
+from . import router, settings
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
+KEY_URL = "https://openrouter.ai/api/v1/key"
+# status -> seconds to rest that key before trying it first again
+COOLDOWN = {429: 120, 402: 3600, 401: 3600, 403: 3600}
 
 FORMAT_RULES = (
     "Answer using only the provided document excerpts and cite file names. If they do not contain the answer, say so. "
@@ -14,8 +20,49 @@ FORMAT_RULES = (
     "```mermaid block (flowchart TD, sequenceDiagram, etc.; ALWAYS wrap every node label in double quotes, e.g. A[\"printf(x)\"] --> B{\"x > 0?\"}; keep diagrams under 15 nodes). "
     "When the user asks for a file, report, export or download, put the full file content in a fenced block whose info "
     "string is file:<filename.ext> (ext one of md, txt, csv, json, html), e.g. ```file:report.md. "
+    "For headline numbers, emit a KPI row as a fenced ```kpi block containing a JSON array like "
+    '[{"label":"Total revenue","value":"$12.4k","delta":"+8%","note":"vs last month"}] (2-6 items; delta/note optional). '
+    "For trends, comparisons or distributions, emit a chart as a fenced ```chart block containing JSON like "
+    '{"type":"bar","title":"Sales by city","xKey":"city","yKeys":["sales"],"data":[{"city":"Surat","sales":120}]} '
+    "(type is bar, line, area, pie or donut; data values must be real numbers taken from the excerpts, at most 30 rows; "
+    "valid JSON only, no comments). Combine these with a short written explanation and a table when useful, like an analyst's report. "
     "Never invent data that is not in the excerpts."
 )
+
+
+
+class NoKeys(Exception):
+    pass
+
+
+def _messages(question, hits, history=None):
+    ctx = "\n\n".join(f'[{h["name"]}]\n{h["text"]}' for h in hits)
+    msgs = [{"role": "system", "content": FORMAT_RULES}]
+    msgs += [m for m in (history or [])[-6:] if m.get("role") in ("user", "assistant")]
+    msgs.append({"role": "user", "content": f"Excerpts:\n{ctx}\n\nQuestion: {question}"})
+    return msgs
+
+
+def _failover(call):
+    """Run call(key) over the key pool; on a limit/auth error rest that key and try the next one."""
+    keys = settings.candidates()
+    if not keys:
+        raise NoKeys()
+    last = None
+    for k in keys:
+        try:
+            return call(k)
+        except httpx.HTTPStatusError as e:
+            code = e.response.status_code
+            last = e
+            settings.record(k["id"], error=f"HTTP {code}", cooldown=COOLDOWN.get(code, 0))
+            if code not in COOLDOWN:  # not a limit/auth problem: switching keys will not help
+                raise
+        except httpx.TransportError as e:
+            last = e
+            settings.record(k["id"], error="network")
+            raise
+    raise last
 
 
 def summarize(text: str):
@@ -25,22 +72,146 @@ def summarize(text: str):
     return answer("Summarize this document and list its key insights.", [{"doc_id": 0, "name": "document", "snippet": "", "text": text[:6000]}])["answer"]
 
 
-def answer(question: str, hits: list[dict]) -> dict:
-    key = settings.api_key()
+def answer(question: str, hits: list[dict], history: list[dict] | None = None, meta: dict | None = None) -> dict:
     if not hits:
         return {"answer": "No matching content found in your documents.", "model": None, "sources": []}
     sources = [{"doc_id": h["doc_id"], "name": h["name"]} for h in hits]
-    if not key:
+    if not settings.api_key():
         return {"answer": "(No OpenRouter key set - open Settings - showing best matches)\n\n" +
                 "\n---\n".join(f'{h["name"]}: {h["snippet"]}' for h in hits), "model": None, "sources": sources}
-    model = settings.model()
-    ctx = "\n\n".join(f'[{h["name"]}]\n{h["text"]}' for h in hits)
-    r = httpx.post(URL, timeout=60, headers={"Authorization": f"Bearer {key}"}, json={
-        "model": model,
-        "messages": [{"role": "system", "content": "Answer using only the provided document excerpts. Cite file names. If unsure, say so."},
-                     {"role": "user", "content": f"Excerpts:\n{ctx}\n\nQuestion: {question}"}]})
-    r.raise_for_status()
-    return {"answer": r.json()["choices"][0]["message"]["content"], "model": model, "sources": sources}
+    meta = meta if meta is not None else {}
+    text = "".join(stream_answer(question, hits, history, meta))
+    return {"answer": text, "model": meta.get("model"), "sources": sources}
+
+
+def shrink_image(path: str, max_px: int = 1280) -> str | None:
+    """Image file -> small JPEG data URI suitable for a vision model."""
+    try:
+        from PIL import Image
+        im = Image.open(path).convert("RGB")
+        im.thumbnail((max_px, max_px))
+        buf = io.BytesIO(); im.save(buf, "JPEG", quality=80)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return None
+
+
+def plan_models(question, hits, history, images) -> list[dict]:
+    """Ordered [{'id','reason'}] to try. Manual mode pins the chosen model; auto mode routes by need."""
+    if settings.model_mode() == "manual":
+        return [{"id": settings.model(), "reason": "chosen in Settings"}]
+    need = router.classify(question, history or [], sum(len(h["text"]) for h in hits), len(images))
+    plan = router.rank(cached_models(), need, settings.prefer_free())
+    return plan or [{"id": settings.model(), "reason": "model catalogue unavailable"}]
+
+
+# model-specific problems: this model cannot serve the request, so try the next model (keys are fine)
+MODEL_FAULT = {400, 404, 422, 502, 503}
+
+
+def stream_answer(question: str, hits: list[dict], history: list[dict] | None = None, meta: dict | None = None,
+                  images: list[str] | None = None):
+    """Yield answer text as it arrives.
+
+    Tries each routed model in turn; for each model tries every key (switching on limits/auth errors).
+    Failover only happens before the first token, so a user never sees a half-answer from two models.
+    meta receives: model, reason, key, tokens, switched (key switches), skipped (models skipped).
+    """
+    meta = meta if meta is not None else {}
+    images = images or []
+    if not hits:
+        yield "No matching content found in your documents."
+        return
+    if not settings.api_key():
+        text = ("No OpenRouter key set - open Settings to add one. Best matches:\n\n"
+                + "\n\n".join(f'**{h["name"]}**: {h["snippet"]}' for h in hits))
+        for i in range(0, len(text), 12):
+            yield text[i:i + 12]
+        return
+    msgs = _messages(question, hits, history)
+    if images:
+        msgs[-1]["content"] = [{"type": "text", "text": msgs[-1]["content"]}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
+    keys = settings.candidates()
+    if not keys:
+        raise NoKeys()
+    last, auth_fail = None, 0
+    for choice in plan_models(question, hits, history, images):
+        key_hits = 0
+        for k in settings.candidates():
+            usage = {}
+            try:
+                with httpx.stream("POST", URL, timeout=120, headers={"Authorization": f"Bearer {k['key']}"},
+                                  json={"model": choice["id"], "stream": True, "usage": {"include": True}, "messages": msgs}) as r:
+                    if r.status_code >= 400:
+                        r.read()
+                        r.raise_for_status()
+                    meta.update(key=k["label"], model=choice["id"], reason=choice["reason"])
+                    for line in r.iter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            chunk = _json.loads(data)
+                        except ValueError:
+                            continue
+                        usage = chunk.get("usage") or usage
+                        try:
+                            delta = chunk["choices"][0]["delta"].get("content")
+                        except (KeyError, IndexError):
+                            delta = None
+                        if delta:
+                            yield delta
+                settings.record(k["id"], usage.get("prompt_tokens"), usage.get("completion_tokens"))
+                meta["tokens"] = (usage.get("prompt_tokens") or 0) + (usage.get("completion_tokens") or 0)
+                return
+            except httpx.HTTPStatusError as e:
+                code = e.response.status_code
+                last = e
+                if code in MODEL_FAULT:
+                    meta["skipped"] = meta.get("skipped", 0) + 1
+                    break  # this model cannot answer; no point trying its other keys
+                settings.record(k["id"], error=f"HTTP {code}", cooldown=COOLDOWN.get(code, 0))
+                meta["switched"] = meta.get("switched", 0) + 1
+                if code not in COOLDOWN:
+                    raise
+                key_hits += 1
+                if code in (401, 403):
+                    auth_fail += 1
+        else:
+            if key_hits and auth_fail >= key_hits and auth_fail >= len(keys):
+                break  # every key was rejected: other models will not help
+            meta["skipped"] = meta.get("skipped", 0) + 1  # every key limited on this model: try the next model
+    raise last or NoKeys()
+
+
+def key_status(k: dict) -> dict:
+    """Live account info for one key from OpenRouter (limit, remaining credit, usage)."""
+    try:
+        r = httpx.get(KEY_URL, headers={"Authorization": f"Bearer {k['key']}"}, timeout=10)
+        r.raise_for_status()
+        d = r.json()["data"]
+        return {"ok": True, "limit": d.get("limit"), "remaining": d.get("limit_remaining"), "usage": d.get("usage"),
+                "daily": d.get("usage_daily"), "free_tier": d.get("is_free_tier")}
+    except httpx.HTTPStatusError as e:
+        return {"ok": False, "error": "Token rejected" if e.response.status_code in (401, 403) else f"HTTP {e.response.status_code}"}
+    except Exception as e:
+        return {"ok": False, "error": f"Unreachable: {type(e).__name__}"}
+
+
+_models_cache: tuple = (0.0, [])
+
+
+def cached_models() -> list[dict]:
+    """Model catalogue, refreshed every 10 minutes; an empty list if OpenRouter is unreachable."""
+    global _models_cache
+    if time.time() - _models_cache[0] > 600:
+        try:
+            _models_cache = (time.time(), list_models())
+        except Exception:
+            _models_cache = (time.time() - 540, _models_cache[1])  # retry in a minute
+    return _models_cache[1]
 
 
 def list_models() -> list[dict]:
@@ -53,52 +224,19 @@ def list_models() -> list[dict]:
             continue
         p = m.get("pricing") or {}
         free = str(p.get("prompt", "1")) in ("0", "0.0") and str(p.get("completion", "1")) in ("0", "0.0")
-        out.append({"id": m["id"], "name": m.get("name", m["id"]), "free": free, "context": m.get("context_length")})
+        out.append({"id": m["id"], "name": m.get("name", m["id"]), "free": free, "context": m.get("context_length"),
+                    "input": (m.get("architecture") or {}).get("input_modalities", ["text"])})
     return sorted(out, key=lambda x: (not x["free"], x["name"].lower()))
 
 
 def describe_error(e: Exception) -> str:
+    if isinstance(e, NoKeys):
+        return "No OpenRouter key set - add one in Settings."
     if isinstance(e, httpx.HTTPStatusError):
         code = e.response.status_code
         if code in (401, 403):
-            return "OpenRouter rejected the token - check it in Settings."
-        if code == 429:
-            return "OpenRouter rate limit reached - try again shortly or pick another model."
+            return "OpenRouter rejected the token(s) - check them in Settings."
+        if code in (402, 429):
+            return "All your keys hit their limit - add another key or wait, then try again."
         return f"OpenRouter error {code} - the chosen model may be unavailable."
     return f"Could not reach OpenRouter: {e}"
-
-
-def stream_answer(question: str, hits: list[dict], history: list[dict] | None = None):
-    """Yield answer text pieces as they arrive (OpenRouter SSE), or the offline fallback in small chunks."""
-    import json as _json
-
-    if not hits:
-        yield "No matching content found in your documents."
-        return
-    if not settings.api_key():
-        text = ("No OpenRouter key set - open Settings to add one. Best matches:\n\n"
-                + "\n\n".join(f'**{h["name"]}**: {h["snippet"]}' for h in hits))
-        for i in range(0, len(text), 12):
-            yield text[i:i + 12]
-        return
-    ctx = "\n\n".join(f'[{h["name"]}]\n{h["text"]}' for h in hits)
-    msgs = [{"role": "system", "content": FORMAT_RULES}]
-    msgs += [m for m in (history or [])[-6:] if m.get("role") in ("user", "assistant")]
-    msgs.append({"role": "user", "content": f"Excerpts:\n{ctx}\n\nQuestion: {question}"})
-    with httpx.stream("POST", URL, timeout=120, headers={"Authorization": f"Bearer {settings.api_key()}"},
-                      json={"model": settings.model(), "stream": True, "messages": msgs}) as r:
-        if r.status_code >= 400:
-            r.read()
-            r.raise_for_status()
-        for line in r.iter_lines():
-            if not line.startswith("data:"):
-                continue
-            data = line[5:].strip()
-            if data == "[DONE]":
-                break
-            try:
-                delta = _json.loads(data)["choices"][0]["delta"].get("content")
-            except (ValueError, KeyError, IndexError):
-                continue
-            if delta:
-                yield delta

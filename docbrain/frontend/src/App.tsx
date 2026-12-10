@@ -1,14 +1,17 @@
 import { LayoutDashboard, MessageSquare, Settings } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { listDocs, upload, type Doc } from '@/api'
+import { listDocs, listFolders, upload, type Doc, type Folder } from '@/api'
 import { Chat } from '@/components/Chat'
 import { Dashboard } from '@/components/Dashboard'
 import { SettingsDialog } from '@/components/SettingsDialog'
 import { Sidebar } from '@/components/Sidebar'
 import { cn } from '@/lib/utils'
+import { fmt, useUsage } from '@/lib/useUsage'
 
 export default function App() {
   const [docs, setDocs] = useState<Doc[]>([])
+  const [folders, setFolders] = useState<Folder[]>([])
+  const [folder, setFolder] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [showSettings, setShowSettings] = useState(false)
   const [tab, setTab] = useState<'dashboard' | 'chat'>('dashboard')
@@ -16,13 +19,20 @@ export default function App() {
   const [notes, setNotes] = useState<{ id: number; text: string; bad?: boolean }[]>([])
   const [pending, setPending] = useState<string | null>(null)
 
-  const refresh = useCallback(() => listDocs().then((d) => { setDocs(d); setSelected((s) => (d.some((x) => x.id === s) ? s : d[0]?.id ?? null)) }), [])
+  const usage = useUsage(5000)
+  const live = usage?.keys.filter((k) => k.enabled && !k.exhausted).length
+
+  const refresh = useCallback(() => Promise.all([listDocs(), listFolders()]).then(([d, f]) => {
+    setDocs(d); setFolders(f)
+    setSelected((s) => (d.some((x) => x.id === s) ? s : d[0]?.id ?? null))
+    setFolder((cur) => (cur != null && !f.some((x) => x.id === cur) ? null : cur))
+  }), [])
   useEffect(() => { refresh() }, [refresh])
 
   async function addFiles(files: FileList | File[]) {
     for (const f of Array.from(files)) {
       const id = Date.now() + Math.random()
-      try { await upload(f); setNotes((n) => [...n, { id, text: `Added ${f.name}` }]) }
+      try { await upload(f, folder); setNotes((n) => [...n, { id, text: `Added ${f.name}` }]) }
       catch (e) { setNotes((n) => [...n, { id, text: `${f.name}: ${(e as Error).message.replace(`${f.name}: `, '')}`, bad: true }]) }
       setTimeout(() => setNotes((n) => n.filter((x) => x.id !== id)), 5000)
     }
@@ -35,7 +45,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen">
-      <Sidebar docs={docs} selected={selected} onSelect={setSelected} onChange={refresh} />
+      <Sidebar docs={docs} folders={folders} selected={selected} folder={folder} onSelect={setSelected} onFolder={setFolder} onChange={refresh} />
       <main className="relative flex min-w-0 flex-1 flex-col gap-4 overflow-hidden p-6"
         onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false) }}
@@ -47,12 +57,18 @@ export default function App() {
         <div className="flex items-center gap-1">
           {tabBtn('dashboard', 'Dashboard', <LayoutDashboard className="size-4" />)}
           {tabBtn('chat', 'Chat', <MessageSquare className="size-4" />)}
-          <button onClick={() => setShowSettings(true)} className="ml-auto flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings className="size-4" />Settings</button>
+          <span className="flex-1" />
+          {usage && usage.keys.length > 0 && (
+            <button onClick={() => setShowSettings(true)} title="Open token stats" className="glass flex items-center gap-2 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:text-foreground">
+              <span className={cn('size-2 rounded-full', live ? 'bg-green-400' : 'bg-amber-400')} />{fmt(usage.total_tokens)} tokens · {live}/{usage.keys.length} keys ready
+            </button>
+          )}
+          <button onClick={() => setShowSettings(true)} className=" flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings className="size-4" />Settings</button>
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           {tab === 'dashboard'
             ? <Dashboard docs={docs} selected={selected} onAsk={(q) => { setPending(q); setTab('chat') }} />
-            : <Chat hasDocs={docs.length > 0} pending={pending} onPendingUsed={() => setPending(null)} onFiles={addFiles} />}
+            : <Chat hasDocs={docs.length > 0} folderId={folder} folderName={folders.find((f) => f.id === folder)?.name ?? null} onClearFolder={() => setFolder(null)} pending={pending} onPendingUsed={() => setPending(null)} onFiles={addFiles} />}
         </div>
       </main>
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}

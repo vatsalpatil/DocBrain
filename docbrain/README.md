@@ -10,6 +10,20 @@ Everything is converted to text, stored in SQLite (FTS5 full-text search), and y
 
 **Stack:** FastAPI · SQLite FTS5 · faster-whisper (audio/video, free/local) · React + Vite + TypeScript + Tailwind v4 + shadcn-style components.
 
+## Workspace
+Nested folders in the sidebar: create folders and subfolders, drag files (or other folders) between them, drop files onto a
+folder to upload there, double-click to rename. Click a folder to scope chat and search to it (and its subfolders).
+
+## Smart model routing
+With **Auto** on (Settings), each question is routed to a suitable OpenRouter model: image questions go to a vision model
+(the original image is sent), long inputs to a model with a big enough context window, analysis/charts/diagrams to a stronger model,
+quick lookups to a faster one. Free models are preferred (toggle). If a model is rate-limited or unavailable the next best is
+tried, and several API keys rotate automatically on limits. Live token stats per key are shown in Settings and the header.
+
+## Rich answers
+Chat renders markdown, tables, KPI cards, charts, Mermaid flow diagrams and downloadable files; any answer can be
+exported as DOCX, PPTX, PDF, XLSX, CSV, MD or TXT.
+
 ## AI
 Set `OPENROUTER_API_KEY` (and optionally `OPENROUTER_MODEL`, default `openrouter/free`) for real answers via
 [OpenRouter](https://openrouter.ai). Without a key, chat returns the best matching passages, so the app works free/offline.
