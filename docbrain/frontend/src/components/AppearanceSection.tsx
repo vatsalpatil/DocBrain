@@ -25,8 +25,7 @@ export function AppearanceSection() {
   )
 
   return (
-    <section className="space-y-3">
-      <h3 className="text-sm font-semibold">Appearance</h3>
+    <section className="space-y-4">
       {group('Dark themes', DARK_THEMES)}
       {group('Light themes', LIGHT_THEMES)}
       <div>

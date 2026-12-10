@@ -28,6 +28,11 @@ function repair(code: string) {
     .replace(/\{([^}"\n]*[()<>&#;:][^}"\n]*)\}/g, (_, t) => `{"${t.replace(/"/g, "'")}"}`)
 }
 
+/** mermaid keeps global state, so concurrent render() calls can drop one: run them one at a time. */
+let queue: Promise<unknown> = Promise.resolve()
+let renderSeq = 0
+const inQueue = <T,>(f: () => Promise<T>) => { const r = queue.then(f, f); queue = r.catch(() => {}); return r }
+
 function Mermaid({ code }: { code: string }) {
   const id = 'm' + useId().replace(/:/g, '')
   const [svg, setSvg] = useState('')
@@ -39,7 +44,7 @@ function Mermaid({ code }: { code: string }) {
     import('mermaid').then(async ({ default: mermaid }) => {
       mermaid.initialize({ startOnLoad: false, theme: document.documentElement.dataset.mode === 'light' ? 'default' : 'dark', securityLevel: 'strict' })
       for (const [n, src] of [code, repair(code)].entries()) {
-        try { const r = await mermaid.render(id + n, src); if (live) { setSvg(r.svg); setErr('') } return }
+        try { const r = await inQueue(() => mermaid.render(`${id}-${++renderSeq}-${n}`, src)); if (live) { setSvg(r.svg); setErr('') } return }
         catch (e) { if (n === 1 && live) setErr((e as Error).message) }
       }
     })

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { listDocs, listFolders, upload, type Doc, type Folder } from '@/api'
 import { Chat } from '@/components/Chat'
 import { Dashboard } from '@/components/Dashboard'
-import { SettingsDialog } from '@/components/SettingsDialog'
+import { SettingsPage } from '@/components/SettingsPage'
 import { HowItWorks } from '@/components/HowItWorks'
 import { Viewer } from '@/components/Viewer'
 import { Sidebar } from '@/components/Sidebar'
@@ -15,8 +15,7 @@ export default function App() {
   const [folders, setFolders] = useState<Folder[]>([])
   const [folder, setFolder] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
-  const [showSettings, setShowSettings] = useState(false)
-  const [tab, setTab] = useState<'dashboard' | 'chat' | 'flow'>('dashboard')
+  const [tab, setTab] = useState<'dashboard' | 'chat' | 'flow' | 'settings'>('dashboard')
   const [dragging, setDragging] = useState(false)
   const [notes, setNotes] = useState<{ id: number; text: string; bad?: boolean }[]>([])
   const [menu, setMenu] = useState(false)
@@ -56,7 +55,7 @@ export default function App() {
     refresh()
   }
 
-  const tabBtn = (id: 'dashboard' | 'chat' | 'flow', label: string, icon: React.ReactNode) => (
+  const tabBtn = (id: 'dashboard' | 'chat' | 'flow' | 'settings', label: string, icon: React.ReactNode) => (
     <button onClick={() => setTab(id)} className={cn('flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition', tab === id ? 'bg-primary text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>{icon}{label}</button>
   )
 
@@ -88,20 +87,19 @@ export default function App() {
           {tabBtn('flow', 'How it works', <Workflow className="size-4" />)}
           <span className="flex-1" />
           {usage && usage.keys.length > 0 && (
-            <button onClick={() => setShowSettings(true)} title="Open token stats" className="glass flex items-center gap-2 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:text-foreground">
+            <button onClick={() => setTab('settings')} title="Open usage in Settings" className="glass flex items-center gap-2 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:text-foreground">
               <span className={cn('size-2 rounded-full', live ? 'bg-green-400' : 'bg-amber-400')} />{fmt(usage.total_tokens)} tokens · {live}/{usage.keys.length} keys ready
             </button>
           )}
-          <button onClick={() => setShowSettings(true)} className=" flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings className="size-4" />Settings</button>
+          {tabBtn('settings', 'Settings', <Settings className="size-4" />)}
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
-          {tab === 'flow' ? <HowItWorks onGo={setTab} /> : tab === 'dashboard'
+          {tab === 'settings' ? <SettingsPage /> : tab === 'flow' ? <HowItWorks onGo={setTab} /> : tab === 'dashboard'
             ? <Dashboard docs={docs} selected={selected} onView={setViewing} onAsk={(q) => { setPending(q); setTab('chat') }} />
             : <Chat hasDocs={docs.length > 0} folderId={folder} folderName={folders.find((f) => f.id === folder)?.name ?? null} onClearFolder={() => setFolder(null)} pending={pending} onPendingUsed={() => setPending(null)} onFiles={addFiles} />}
         </div>
       </main>
       {viewing != null && <Viewer id={viewing} onClose={() => setViewing(null)} onAsk={(q) => { setPending(q); setTab('chat') }} />}
-      {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
     </div>
   )
 }

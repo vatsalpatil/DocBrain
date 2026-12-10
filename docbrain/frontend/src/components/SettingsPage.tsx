@@ -1,12 +1,23 @@
-import { Trash2, X } from 'lucide-react'
+import { Cpu, Gauge, KeyRound, Palette, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { addKey, getSettings, listModels, patchKey, removeKey, saveSettings, type ModelInfo, type Settings } from '@/api'
 import { AppearanceSection } from '@/components/AppearanceSection'
 import { UsagePanel } from '@/components/UsagePanel'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 
-export function SettingsDialog({ onClose }: { onClose: () => void }) {
+type Sec = 'keys' | 'appearance' | 'usage' | 'model'
+const SECTIONS: { id: Sec; label: string; hint: string; icon: typeof KeyRound }[] = [
+  { id: 'keys', label: 'API keys', hint: 'OpenRouter tokens and failover', icon: KeyRound },
+  { id: 'appearance', label: 'Appearance', hint: 'Themes, fonts, text size', icon: Palette },
+  { id: 'usage', label: 'Usage', hint: 'Used vs remaining tokens', icon: Gauge },
+  { id: 'model', label: 'Models', hint: 'Auto routing and model choice', icon: Cpu },
+]
+
+export function SettingsPage() {
+  const [sec, setSec] = useState<Sec>(() => (sessionStorage.getItem('settingsSection') as Sec) || 'keys')
+  useEffect(() => { sessionStorage.setItem('settingsSection', sec) }, [sec])
   const [s, setS] = useState<Settings | null>(null)
   const [key, setKey] = useState('')
   const [label, setLabel] = useState('')
@@ -29,15 +40,27 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const shown = models.filter((m) => !filter || m.id.toLowerCase().includes(filter.toLowerCase()) || m.name.toLowerCase().includes(filter.toLowerCase())).slice(0, 30)
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Settings">
-      <div className="glass max-h-[92vh] w-full max-w-2xl space-y-5 overflow-auto rounded-2xl border border-border p-5 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Settings</h2>
-          <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X className="size-4" /></Button>
-        </div>
+    <div className="mx-auto grid w-full max-w-6xl gap-6 pb-8 xl:grid-cols-[14rem_1fr]">
+      <nav aria-label="Settings sections" className="xl:sticky xl:top-0 xl:self-start">
+        <h1 className="mb-3 text-2xl font-bold"><span className="gradient-text">Settings</span></h1>
+        <ul className="flex gap-2 overflow-x-auto xl:flex-col xl:gap-1">
+          {SECTIONS.map((x) => (
+            <li key={x.id} className="shrink-0">
+              <button type="button" onClick={() => setSec(x.id)} aria-current={sec === x.id ? 'page' : undefined}
+                className={cn('flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition', sec === x.id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>
+                <x.icon className="size-4 shrink-0" />
+                <span className="min-w-0"><span className="block text-sm font-medium">{x.label}</span><span className="hidden truncate text-xs opacity-80 xl:block">{x.hint}</span></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
 
+      <div className="min-w-0 space-y-4">
+        {sec === 'keys' && (
+          <div className="glass space-y-4 rounded-2xl border border-border p-5">
+            <div><h2 className="text-lg font-semibold">API keys</h2><p className="text-sm text-muted-foreground">Add several OpenRouter keys. When one hits its limit or is rejected, DocBrain switches to the next enabled key automatically. Keys stay on this computer (backend/settings.json).</p></div>
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">OpenRouter API keys</h3>
           <p className="text-xs text-muted-foreground">Add several keys. When one hits its limit (or is rejected) DocBrain automatically switches to the next enabled key. Keys stay on this computer (backend/settings.json).</p>
           <ul className="space-y-1">
             {s?.keys.map((k, i) => (
@@ -57,16 +80,26 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <Button type="submit" disabled={!key.trim()}>Add key</Button>
           </form>
         </section>
-
-        <AppearanceSection />
-
+          </div>
+        )}
+        {sec === 'appearance' && (
+          <div className="glass space-y-4 rounded-2xl border border-border p-5">
+            <div><h2 className="text-lg font-semibold">Appearance</h2><p className="text-sm text-muted-foreground">Pick a theme, a font and a text size. Changes apply instantly and are remembered in this browser.</p></div>
+            <AppearanceSection />
+          </div>
+        )}
+        {sec === 'usage' && (
+          <div className="glass space-y-4 rounded-2xl border border-border p-5">
+            <div><h2 className="text-lg font-semibold">Usage</h2><p className="text-sm text-muted-foreground">Real-time tokens and credit used versus remaining, per key.</p></div>
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Live token stats</h3>
           <UsagePanel />
         </section>
-
+          </div>
+        )}
+        {sec === 'model' && (
+          <div className="glass space-y-4 rounded-2xl border border-border p-5">
+            <div><h2 className="text-lg font-semibold">Models</h2><p className="text-sm text-muted-foreground">Let DocBrain choose the best model for each question, or pin one yourself.</p></div>
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold">Model</h3>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={s?.model_mode !== 'manual'} onChange={(e) => guard(() => saveSettings({ model_mode: e.target.checked ? 'auto' : 'manual' }))} />
             <span><b>Auto-select the best model for each question</b><span className="block text-xs text-muted-foreground">Picks a model that can read your content (images need a vision model, long files need a big context window) and that suits the task (analysis and charts get a stronger model, quick lookups a faster one). If a model is rate-limited or unavailable it falls through to the next best.</span></span>
@@ -96,6 +129,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             </ul>
           )}
         </section>
+          </div>
+        )}
         {msg && <p role="status" className="text-sm text-muted-foreground">{msg}</p>}
       </div>
     </div>
