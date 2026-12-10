@@ -333,6 +333,17 @@ def ask_stream(body: Ask):
     def gen():
         ev = lambda o: f"data: {json.dumps(o)}\n\n"
         yield ev({"type": "sources", "sources": sorted({h["name"] for h in hits})})
+        step = lambda title, detail="": ev({"type": "step", "title": title, "detail": detail})
+        terms, fx = store.understand(query)
+        yield step("Understanding your question", ("Key words: " + ", ".join(terms[:8]) if terms else "No specific key words") + (f". Fixed spelling: {', '.join(f'{a} \u2192 {b}' for a, b in fx.items())}" if fx else ""))
+        n_docs = len([d for d in store.list_docs() if scope is None or d["id"] in scope])
+        yield step("Searching your documents", f"{n_docs} file{'s' if n_docs != 1 else ''}" + (" (all documents)" if scope is None else " in the scope you chose"))
+        if hits:
+            by: dict = {}
+            for h in hits:
+                by[h["name"]] = by.get(h["name"], 0) + 1
+            yield step("Reading the best matches", ", ".join(f"{n} ({c} part{'s' if c > 1 else ''})" for n, c in by.items()))
+            yield step("Writing the answer", "Numbers, tables and charts are built only from what these files say")
         meta: dict = {}
         if not hits:  # nothing relevant: say so plainly and point to what IS here (no AI call, no tokens)
             names = [d["name"] for d in store.list_docs() if scope is None or d["id"] in scope][:6]

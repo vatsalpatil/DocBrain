@@ -4,6 +4,7 @@ import { ScopePicker } from '@/components/ScopePicker'
 import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
+import { Thinking } from '@/components/Thinking'
 import { ACCEPT, askStream, type Doc, type Folder, type Scope } from '@/api'
 import { useDictation } from '@/lib/useDictation'
 import { Waveform } from '@/components/Waveform'
@@ -86,26 +87,34 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     setQ(''); setBusy(true); dirty.current = true
     setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
     const ctl = (abort.current = new AbortController())
-    // Smooth streaming: tokens arrive in bursts, so buffer them and reveal at a steady, quick pace (faster when the buffer is large).
+    // Pacing: each step of the thinking appears about every 600 ms, then the answer types out at a calm, readable speed
+    // (small chunks every 30 ms; the chunk grows a little when a long text is waiting, so it never lags far behind).
     let queue = ''
+    const stepQ: { title: string; detail?: string }[] = []
+    let stepAt = 0, flow = false
+    const t0 = Date.now()
     const timer = window.setInterval(() => {
-      if (!queue) return
-      const n = Math.min(queue.length, Math.max(3, Math.ceil(queue.length / 20)))
+      const now = Date.now()
+      if (stepQ.length && now - stepAt >= 600) { const st = stepQ.shift()!; stepAt = now; patchLast((m) => ({ ...m, steps: [...(m.steps ?? []), st] })); return }
+      if (stepQ.length || !queue) return
+      if (!flow) { if (now - stepAt < 500) return; flow = true; patchLast((m) => ({ ...m, thoughtMs: now - t0 })) } // brief pause after the last step
+      const n = Math.min(queue.length, Math.max(2, Math.ceil(queue.length / 45)))
       const piece = queue.slice(0, n); queue = queue.slice(n)
       patchLast((m) => ({ ...m, text: m.text + piece }))
-    }, 24)
+    }, 30)
     try {
       await askStream(question, history, (e) => {
         if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }))
+        else if (e.type === 'step') stepQ.push({ title: e.title, detail: e.detail })
         else if (e.type === 'token') queue += e.text
         else if (e.type === 'done') { patchLast((m) => ({ ...m, sources: e.cited ?? m.sources, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images, at: Date.now() })); window.dispatchEvent(new Event('usage-changed')) }
         else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
       }, ctl.signal, scope)
     } catch (err) {
-      if ((err as Error).name === 'AbortError') queue = ''
+      if ((err as Error).name === 'AbortError') { queue = ''; stepQ.length = 0 }
       else patchLast((m) => ({ ...m, text: (err as Error).message, error: true }))
     }
-    while (queue && !ctl.signal.aborted) await new Promise((r) => setTimeout(r, 24)) // let the reveal finish
+    while ((queue || stepQ.length) && !ctl.signal.aborted) await new Promise((r) => setTimeout(r, 24)) // let the reveal finish
     window.clearInterval(timer)
     setBusy(false)
   }
@@ -141,7 +150,8 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
               <div className="grid size-8 shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-accent"><Sparkles className="size-4 text-white" /></div>
               <div className="min-w-0 flex-1 space-y-2">
                 <div className={cn('md text-sm leading-relaxed', m.error && 'text-red-400', busy && last && 'cursor')}>
-                  {m.text ? <Rich>{m.text}</Rich> : busy && last ? <span className="text-muted-foreground">Searching your documents…</span> : null}
+                  <Thinking steps={m.steps ?? []} live={busy && last && !m.text} ms={m.thoughtMs} />
+                  {m.text ? <Rich>{m.text}</Rich> : null}
                 </div>
                 {!!m.text && !m.error && !(busy && last) && (() => { if (m.exportOf) return <ExportBar content={m.exportOf} formats={m.exportFormats ?? DEFAULT_FORMATS} />; const f = wantedFormats(msgs[i - 1]?.text ?? ''); return f ? <ExportBar content={m.text} formats={f} /> : null })()}
                 {!!m.text && !(busy && last) && (

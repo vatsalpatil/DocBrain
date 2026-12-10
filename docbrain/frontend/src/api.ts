@@ -65,6 +65,7 @@ export const listModels = () => fetch('/api/models').then(j<ModelInfo[]>)
 
 export type StreamEvent =
   | { type: 'sources'; sources: string[] }
+  | { type: 'step'; title: string; detail?: string }
   | { type: 'token'; text: string }
   | { type: 'done'; model: string | null; reason?: string | null; key?: string | null; tokens?: number | null; switched?: number; skipped?: number; images?: number; cited?: string[] }
   | { type: 'error'; message: string }
