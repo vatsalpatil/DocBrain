@@ -1,7 +1,7 @@
 import { DEFAULT_FORMATS, isDownloadOnly, wantedFormats } from '@/lib/exportIntent'
 import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
-import { ArrowUp, Check, Copy, FileText, Loader2, Mic, Paperclip, Sparkles, Square, User, X } from 'lucide-react'
+import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
 import { ACCEPT, askStream, type Doc, type Folder, type Scope } from '@/api'
@@ -143,13 +143,6 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
                 <div className={cn('md text-sm leading-relaxed', m.error && 'text-red-400', busy && last && 'cursor')}>
                   {m.text ? <Rich>{m.text}</Rich> : busy && last ? <span className="text-muted-foreground">Searching your documents…</span> : null}
                 </div>
-                {!!m.sources?.length && (
-                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-muted-foreground">Sources</span>
-                    {m.sources.map((s) => <span key={s} title={s} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 font-medium text-foreground"><FileText className="size-3 shrink-0 text-primary" /><span className="truncate">{s}</span></span>)}
-                    {(m.ms || m.tokens) && <span className="ml-1 text-muted-foreground">{m.ms ? `${(m.ms / 1000).toFixed(1)}s` : ''}{m.ms && m.tokens ? ' · ' : ''}{m.tokens ? `${m.tokens.toLocaleString()} tokens` : ''}</span>}
-                  </div>
-                )}
                 {!!m.text && !m.error && !(busy && last) && (() => { if (m.exportOf) return <ExportBar content={m.exportOf} formats={m.exportFormats ?? DEFAULT_FORMATS} />; const f = wantedFormats(msgs[i - 1]?.text ?? ''); return f ? <ExportBar content={m.text} formats={f} /> : null })()}
                 {!!m.text && !(busy && last) && (
                   <div className="flex flex-wrap items-center gap-3">

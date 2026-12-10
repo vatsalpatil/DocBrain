@@ -86,11 +86,14 @@ const components: Components = {
     if (f) return <FileCard name={f[1]} content={body} />
     return <pre>{children}</pre>
   },
+  a: ({ href, children }) => href === '#cite'
+    ? <span title={text(children)} className="mx-0.5 inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 align-baseline text-[0.72rem] font-medium text-foreground"><FileText className="size-3 text-primary" />{children}</span>
+    : <a href={href} target="_blank" rel="noreferrer">{children}</a>,
   table: ({ children }) => <div className="overflow-auto"><table>{children}</table></div>,
 }
 
 export function Rich({ children }: { children: string }) {
-  return <Markdown remarkPlugins={[remarkGfm]} components={components}>{children}</Markdown>
+  return <Markdown remarkPlugins={[remarkGfm]} components={components} urlTransform={(u) => u}>{children.replace(/\[([^\[\]\n]+\.[A-Za-z0-9]{2,5})\](?!\()/g, '[$1](#cite)')}</Markdown>
 }
 
 /** Download card for an answer: the requested (or default Excel/CSV) formats first; "Need another format?" reveals the rest. */
