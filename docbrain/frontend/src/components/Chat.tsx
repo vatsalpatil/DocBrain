@@ -94,21 +94,21 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     setQ(''); setBusy(true); dirty.current = true
     setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
     const ctl = (abort.current = new AbortController())
-    // Pacing: each step of the thinking appears about every 600 ms, then the answer types out at a calm, readable speed
-    // (small chunks every 30 ms; the chunk grows a little when a long text is waiting, so it never lags far behind).
+    // Pacing: each step of the thinking appears about every 900 ms, then the answer types out at a calm, readable speed
+    // (2 to 6 characters every 40 ms, about 50 to 150 characters a second, faster only when a long text is waiting).
     let queue = ''
     const stepQ: { title: string; detail?: string }[] = []
     let stepAt = 0, flow = false
     const t0 = Date.now()
     const timer = window.setInterval(() => {
       const now = Date.now()
-      if (stepQ.length && now - stepAt >= 600) { const st = stepQ.shift()!; stepAt = now; patchLast((m) => ({ ...m, steps: [...(m.steps ?? []), st] })); return }
+      if (stepQ.length && now - stepAt >= 900) { const st = stepQ.shift()!; stepAt = now; patchLast((m) => ({ ...m, steps: [...(m.steps ?? []), st] })); return }
       if (stepQ.length || !queue) return
-      if (!flow) { if (now - stepAt < 500) return; flow = true; patchLast((m) => ({ ...m, thoughtMs: now - t0 })) } // brief pause after the last step
-      const n = Math.min(queue.length, Math.max(2, Math.ceil(queue.length / 45)))
+      if (!flow) { if (now - stepAt < 800) return; flow = true; patchLast((m) => ({ ...m, thoughtMs: now - t0 })) } // brief pause after the last step
+      const n = Math.min(queue.length, Math.min(6, Math.max(2, Math.ceil(queue.length / 250))))
       const piece = queue.slice(0, n); queue = queue.slice(n)
       patchLast((m) => ({ ...m, text: m.text + piece }))
-    }, 30)
+    }, 40)
     try {
       await askStream(question, history, (e) => {
         if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }))
