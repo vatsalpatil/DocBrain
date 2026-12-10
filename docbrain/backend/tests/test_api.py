@@ -410,7 +410,7 @@ def test_router_long_context_skips_small_window_models(client, tmp_path, monkeyp
 def test_router_manual_mode_pins_model(client, tmp_path, monkeypatch):
     _setup_ai(client, tmp_path, monkeypatch)
     client.put("/api/settings", json={"model_mode": "manual", "model": "acme/tiny-3b:free"})
-    ev = _ask(client, "analyze everything and draw a chart")
+    ev = _ask(client, "analyze lapis and draw a chart")
     assert CALLS[0]["model"] == "acme/tiny-3b:free" and ev[-1]["reason"] == "chosen in Settings"
 
 
@@ -646,3 +646,73 @@ def test_copy_document_into_folder_keeps_original_and_search(client, tmp_path):
     assert client.get(f"/api/documents/{new}/file").status_code == 200
     assert client.post(f"/api/documents/{did}/copy", json={"folder_id": 99}).status_code == 404
     assert client.post("/api/documents/9999/copy", json={}).status_code == 404
+
+
+def test_typos_are_corrected_and_filler_words_ignored(client, tmp_path):
+    from app import store
+    for n in ("co.txt", "b.txt", "c.txt"):  # a real typo target is a word the documents use often
+        (tmp_path / n).write_text("Hari Krishna Exports is a diamond company founded in Surat."); up(client, tmp_path / n)
+    hits = store.search("Who are the clients of Hare Krishna Industry?", 3)
+    assert hits and hits[0]["name"] in ("co.txt", "b.txt", "c.txt")
+    assert store.understand("Hare Krishna")[1] == {"hare": "hari"}
+    assert "the" not in store.understand("what is the diamond")[0]
+
+
+def test_followup_uses_previous_question_for_retrieval(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "co.txt"; p.write_text("Hari Krishna Exports was founded by Savji in Surat."); up(client, p)
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["Savji [co.txt]"]}))
+    ev = _ask(client, "it is hari krishna", history=[{"role": "user", "content": "Who founded the company Savji?"}])
+    assert ev[0]["sources"] == ["co.txt"]
+
+
+def test_no_match_says_so_without_calling_ai_and_lists_topics(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "co.txt"; p.write_text("Hari Krishna Exports makes diamonds."); up(client, p)
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", lambda *a, **k: (_ for _ in ()).throw(AssertionError("AI must not be called")))
+    ev = _ask(client, "weather in Paris tomorrow")
+    text = "".join(e.get("text", "") for e in ev)
+    assert "couldn't find" in text and "co.txt" in text and ev[-1]["cited"] == []
+
+
+def test_done_event_lists_only_cited_sources(client, tmp_path, monkeypatch):
+    from app import ai
+    for n, t in (("a.txt", "lapis is blue"), ("b.txt", "lapis is a stone")):
+        (tmp_path / n).write_text(t); up(client, tmp_path / n)
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["Blue [a.txt]"]}))
+    ev = _ask(client, "lapis")
+    assert sorted(ev[0]["sources"]) == ["a.txt", "b.txt"] and ev[-1]["cited"] == ["a.txt"]
+
+
+def test_empty_reply_falls_through_to_next_model(client, tmp_path, monkeypatch):
+    from app import ai
+    _setup_ai(client, tmp_path, monkeypatch)
+    n = {"i": 0}
+
+    class R:
+        status_code = 200
+        def __init__(self, text): self.text = text
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): pass
+        def iter_lines(self):
+            if self.text: yield 'data: {"choices":[{"delta":{"content":"%s"}}]}' % self.text
+            yield 'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5}}'
+            yield "data: [DONE]"
+
+    def fake(method, url, headers=None, **k):
+        n["i"] += 1
+        return R("" if n["i"] == 1 else "Real answer")  # first model burns its budget thinking and says nothing
+    monkeypatch.setattr(ai.httpx, "stream", fake)
+    ev = _ask(client, "what is lapis?")
+    assert "".join(e.get("text", "") for e in ev) == "Real answer" and n["i"] == 2 and ev[-1]["skipped"] == 1
+
+
+def test_rare_lookalike_word_is_not_treated_as_a_typo(client, tmp_path):
+    from app import store
+    p = tmp_path / "w.txt"; p.write_text("Neha is weaker on frontend skills."); up(client, p)
+    assert store.understand("weather in Paris")[1] == {}
+    assert store.search("weather in Paris tomorrow", 3) == []

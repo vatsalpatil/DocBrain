@@ -12,6 +12,9 @@ This knowledge base uses public information only.
 - Business Today (2018 Mercedes gift) - https://businesstoday.in/latest/corporate/story/surat-diamond-trader-savji-dholakia-gifts-mercedes-to-employees-109989-2018-09-28
 - Fortune (2016 Diwali gifts) - https://fortune.com/2016/10/28/india-boss-diwali-houses-jewelry-cars
 - YourStory interview with Ghanshyam Dholakia - https://yourstory.com/2008/10/ghanshyam-dholakia-founder-and-md-harikrishna-exports
+- HK wholesale diamonds page (markets and customer types) - https://hk.co/WholesaleDiamonds
+- HK business entities - https://hk.co/services
+- HK blog: diamond manufacturer in the US - https://www.hk.co/blog/?p=1834
 - GJEPC Solitaire: Commitment towards society's welfare - https://gjepc.org/solitaire/commitment-towards-societys-welfare/
 
 Information was gathered in December 2026 and may be out of date. Verify with the company before relying on it.

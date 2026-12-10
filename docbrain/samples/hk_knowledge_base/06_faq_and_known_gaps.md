@@ -21,6 +21,12 @@ A: Sources differ: 79 countries (Wikipedia) or over 107 countries (a company pre
 **Q: How many employees does HK have?**
 A: Reported figures vary, about 6,000-6,500 in some reports and 9,000 in another; treat as approximate.
 
+**Q: Who are HK's clients or customers?**
+A: HK sells to jewellers, jewellery brands and retail chains in the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East, and to Indian consumers via KISNA. It does not publish a list of named client companies.
+
+**Q: Is Hare Krishna Industry the same as Hari Krishna Exports?**
+A: Probably not. 'Hare Krishna' businesses are often unrelated. This knowledge base covers Hari Krishna Exports (HK), the Surat diamond manufacturer.
+
 **Q: What are HK's famous Diwali gifts?**
 A: In 2014 it was reported to gift 491 cars, 525 pieces of jewellery and 200 apartments; in 2018 three 25-year employees got Mercedes GLS SUVs.
 
@@ -42,6 +48,7 @@ If a question is about any of these, the correct answer is that the documents do
 - Audited financials, current turnover and profit (older reports mention Rs 5,000-6,000 crore turnover only).
 - Current exact employee count.
 - Lab-grown diamond business details and certifications beyond conflict-free sourcing.
+- Names of individual customers or client companies (HK publishes customer types and markets, not a client list).
 - Names and titles of executives other than the founding brothers.
 - Internal HR policies, salaries, hiring process, contact details and internal documents.
 - Prices, product catalogue and store list.

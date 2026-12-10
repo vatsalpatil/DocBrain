@@ -157,6 +157,30 @@ CSR = """# CSR, Sustainability and Awards
 | 2022 | Padma Shri to chairman Savji Dholakia | Government of India |
 """
 
+CUSTOMERS = """# Customers, Clients and Markets (public information)
+
+## Who are HK's customers?
+Hari Krishna Exports sells **polished diamonds and diamond jewellery to businesses (B2B)**, not to individual shoppers. Public company material says its customers are:
+- **Jewellers and jewellery brands** - HK describes itself as trusted by leading jewellers and brands worldwide.
+- **Retail chains** - a company blog (2022) says most production is exported to international markets, including several retail chains in the USA, Europe, the Far East and Australia.
+- **Wholesale buyers** - HK runs wholesale loose-diamond pages for several markets, including the United States.
+- **Indian consumers, through its own retail brand** - **KISNA**, the diamond jewellery brand launched in 2005, sells through more than 6,250 outlets in India.
+
+## Which markets does HK serve?
+HK states a strong presence in the **USA, Hong Kong, the UK, Israel, Belgium and the UAE**, and also serves Europe, the Far East, Australia and the rest of Asia.
+Reach is quoted differently by different sources: 79 countries (Wikipedia, likely out of date), 107+ countries and 110 countries (company pages) and 108 countries (a 2025 company press release).
+
+## Distribution
+A 2025 company news release names **Mukesh Dholakia** as head of **H.K. Impex, HK's distributor in Hong Kong**. It is the only named distribution partner found in public sources.
+
+## Important: HK does not publish a named client list
+**HK does not publicly list the names of individual customers.** Public sources describe customer *types* and *markets* only. If someone asks "Who are HK's clients?", the honest answer is:
+HK supplies jewellers, jewellery brands and retail chains in markets such as the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East, and sells to Indian consumers through its KISNA retail brand - but it does not name specific client companies publicly.
+
+## Do not confuse HK with similarly named companies
+Several unrelated firms have almost the same name. This knowledge base is only about **Hari Krishna Exports Pvt. Ltd., the diamond manufacturer (brand HK, KISNA)**. Others include Shree Hari Krishna Export (listed as a spices, tobacco and makhana exporter), Hari Krishna Trading Co. (Surat) and Hare Krishna Impex (Surat). Common spellings of the diamond company: *Hari Krishna*, *Harikrishna*, *HK*; "Hare Krishna" is usually a different business.
+"""
+
 SOURCES = """# Sources
 
 This knowledge base uses public information only.
@@ -171,6 +195,9 @@ This knowledge base uses public information only.
 - Business Today (2018 Mercedes gift) - https://businesstoday.in/latest/corporate/story/surat-diamond-trader-savji-dholakia-gifts-mercedes-to-employees-109989-2018-09-28
 - Fortune (2016 Diwali gifts) - https://fortune.com/2016/10/28/india-boss-diwali-houses-jewelry-cars
 - YourStory interview with Ghanshyam Dholakia - https://yourstory.com/2008/10/ghanshyam-dholakia-founder-and-md-harikrishna-exports
+- HK wholesale diamonds page (markets and customer types) - https://hk.co/WholesaleDiamonds
+- HK business entities - https://hk.co/services
+- HK blog: diamond manufacturer in the US - https://www.hk.co/blog/?p=1834
 - GJEPC Solitaire: Commitment towards society's welfare - https://gjepc.org/solitaire/commitment-towards-societys-welfare/
 
 Information was gathered in December 2026 and may be out of date. Verify with the company before relying on it.
@@ -184,6 +211,8 @@ FAQ = [
     ("What is KISNA?", "HK's diamond jewellery brand, launched in 2005, described as India's largest with over 6,250 outlets."),
     ("How many countries does HK export to?", "Sources differ: 79 countries (Wikipedia) or over 107 countries (a company press release)."),
     ("How many employees does HK have?", "Reported figures vary, about 6,000-6,500 in some reports and 9,000 in another; treat as approximate."),
+    ("Who are HK's clients or customers?", "HK sells to jewellers, jewellery brands and retail chains in the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East, and to Indian consumers via KISNA. It does not publish a list of named client companies."),
+    ("Is Hare Krishna Industry the same as Hari Krishna Exports?", "Probably not. 'Hare Krishna' businesses are often unrelated. This knowledge base covers Hari Krishna Exports (HK), the Surat diamond manufacturer."),
     ("What are HK's famous Diwali gifts?", "In 2014 it was reported to gift 491 cars, 525 pieces of jewellery and 200 apartments; in 2018 three 25-year employees got Mercedes GLS SUVs."),
     ("What is the Dholakia Foundation?", "HK's philanthropic arm; it won the TERI Water Sustainability Award 2022-23."),
     ("What awards has HK won recently?", "JWA Hong Kong 2025 Environmental Stewardship, IGJA 2024 Most Socially Responsible Company, D&B ESG Leadership Award 2023."),
@@ -197,6 +226,7 @@ If a question is about any of these, the correct answer is that the documents do
 - Audited financials, current turnover and profit (older reports mention Rs 5,000-6,000 crore turnover only).
 - Current exact employee count.
 - Lab-grown diamond business details and certifications beyond conflict-free sourcing.
+- Names of individual customers or client companies (HK publishes customer types and markets, not a client list).
 - Names and titles of executives other than the founding brothers.
 - Internal HR policies, salaries, hiring process, contact details and internal documents.
 - Prices, product catalogue and store list.
@@ -211,6 +241,7 @@ def build():
     w("02_history_timeline.md", HISTORY)
     w("03_leadership.md", LEADERS)
     w("03b_products_brands_markets.md", PRODUCTS)
+    w("03c_customers_and_markets.md", CUSTOMERS)
     w("04_employees_and_culture.md", PEOPLE)
     w("05_csr_sustainability_awards.md", CSR)
     w("07_sources.md", SOURCES)

@@ -72,7 +72,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       await askStream(question, history, (e) => {
         if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }))
         else if (e.type === 'token') queue += e.text
-        else if (e.type === 'done') { patchLast((m) => ({ ...m, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images })); window.dispatchEvent(new Event('usage-changed')) }
+        else if (e.type === 'done') { patchLast((m) => ({ ...m, sources: e.cited ?? m.sources, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images })); window.dispatchEvent(new Event('usage-changed')) }
         else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
       }, ctl.signal, scope)
     } catch (err) {

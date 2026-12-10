@@ -66,7 +66,7 @@ export const listModels = () => fetch('/api/models').then(j<ModelInfo[]>)
 export type StreamEvent =
   | { type: 'sources'; sources: string[] }
   | { type: 'token'; text: string }
-  | { type: 'done'; model: string | null; reason?: string | null; key?: string | null; tokens?: number | null; switched?: number; skipped?: number; images?: number }
+  | { type: 'done'; model: string | null; reason?: string | null; key?: string | null; tokens?: number | null; switched?: number; skipped?: number; images?: number; cited?: string[] }
   | { type: 'error'; message: string }
 
 /** Streams an answer; calls onEvent for every server-sent event. Abort with the signal. */

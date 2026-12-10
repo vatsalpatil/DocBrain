@@ -18,7 +18,11 @@ COOLDOWN = {429: 120, 402: 3600, 401: 3600, 403: 3600}
 # Kept short on purpose: this is sent with every question, so every word costs tokens.
 FORMAT_BASE = (
     "Answer only from the document excerpts and cite file names in [brackets]. If they do not contain the answer, say so. "
-    "Be concise: no preamble, no repetition. Use markdown (short bullets; GitHub tables for tabular data)."
+    "Be concise: no preamble, no repetition. Use markdown (short bullets; GitHub tables for tabular data). "
+    "If the question is unclear or a name looks misspelled, start with one line saying what you understood (use any spelling note given), "
+    "answer if the excerpts support it, otherwise ask one short clarifying question and offer 2-3 related topics found in the excerpts. "
+    "If the question is unrelated to these documents, reply \"No - that is outside these documents.\" and add one line on what they do cover. "
+    "Cite only files you actually used, and cite none when you say the answer is not there."
 )
 FORMAT_RICH = (
     " For a process or relationship add a ```mermaid diagram (flowchart TD or sequenceDiagram; wrap EVERY node label in double quotes, "
@@ -32,7 +36,7 @@ FORMAT_RULES = FORMAT_BASE + FORMAT_RICH  # full set, kept for callers that want
 RICH_WANTED = re.compile(r"\b(chart|graph|plot|kpis?|diagram|flow(chart)?|process|workflow|file|download|export|report|table|breakdown|trend|compare|comparison|analy[sz]e|analysis|dashboard|metrics?|visuali[sz]e)\b", re.I)
 # token budget: excerpts, chat history and the answer are all capped
 MAX_HIT_CHARS, MAX_CTX_CHARS, MAX_HISTORY, MAX_HIST_CHARS = 1500, 6000, 4, 500
-MAX_TOKENS_QUICK, MAX_TOKENS_RICH = 600, 1800
+MAX_TOKENS_QUICK, MAX_TOKENS_RICH = 1500, 3000  # headroom: some free models spend part of this on hidden reasoning
 
 
 def needs_rich(question: str) -> bool:
@@ -159,6 +163,7 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
         key_hits = 0
         for k in settings.candidates():
             usage = {}
+            produced = False
             try:
                 with httpx.stream("POST", URL, timeout=120, headers={"Authorization": f"Bearer {k['key']}"},
                                   json={"model": choice["id"], "stream": True, "usage": {"include": True}, "messages": msgs,
@@ -184,9 +189,13 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
                         except (KeyError, IndexError):
                             delta = None
                         if delta:
+                            produced = True
                             yield delta
                 settings.record(k["id"], usage.get("prompt_tokens"), usage.get("completion_tokens"))
                 meta["tokens"] = (usage.get("prompt_tokens") or 0) + (usage.get("completion_tokens") or 0)
+                if not produced:  # the model used its whole allowance thinking and said nothing: try the next model
+                    meta["skipped"] = meta.get("skipped", 0) + 1
+                    break
                 return
             except httpx.HTTPStatusError as e:
                 code = e.response.status_code
@@ -205,6 +214,8 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
             if key_hits and auth_fail >= key_hits and auth_fail >= len(keys):
                 break  # every key was rejected: other models will not help
             meta["skipped"] = meta.get("skipped", 0) + 1  # every key limited on this model: try the next model
+    if last is None and meta.get("skipped"):
+        raise RuntimeError("The free models returned no answer this time. Please try again in a moment.")
     raise last or NoKeys()
 
 

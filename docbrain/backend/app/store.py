@@ -1,5 +1,6 @@
 """SQLite storage with FTS5 full-text search (free, local, no server)."""
 import os
+import re
 import shutil
 import sqlite3
 import time
@@ -14,6 +15,7 @@ def conn():
     CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY, name TEXT, kind TEXT, chars INT, added REAL, text TEXT, folder_id INTEGER);
     CREATE TABLE IF NOT EXISTS folders(id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER);
     CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(text, doc_id UNINDEXED, tokenize='porter unicode61');
+    CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vocab USING fts5vocab(chunks, 'row');
     """)
     if "folder_id" not in {r["name"] for r in c.execute("PRAGMA table_info(docs)")}:  # databases from before folders
         c.execute("ALTER TABLE docs ADD COLUMN folder_id INTEGER")
@@ -66,8 +68,37 @@ def delete_doc(did: int):
         c.execute("DELETE FROM docs WHERE id=?", (did,))
 
 
+STOP = set("a an the of in on at to for from by with about and or but if is are was were be been am do does did has have had it its this that these those "
+           "i me my we our you your he she they them his her their what who whom whose which when where why how can could should would will shall may might "
+           "tell show give list please also any some there here as into than then so not no yes me us".split())
+
+
+def understand(q: str, c=None) -> tuple[list[str], dict[str, str]]:
+    """Words worth searching for (filler removed) plus likely spelling fixes against words that really occur in the documents."""
+    import difflib
+    words = [w for w in re.findall(r"[\w']+", q.lower().replace("'s", "")) if w]
+    keep = [w for w in words if w not in STOP and len(w) > 1] or words
+    fixes: dict[str, str] = {}
+    unknown = [w for w in keep if len(w) >= 4 and w.isalpha()]
+    if unknown:
+        own = c is None
+        c = c or conn()
+        vocab = {r["term"]: r["doc"] for r in c.execute("SELECT term, doc FROM chunks_vocab")}
+        if own: c.close()
+        for w in unknown:
+            if w in vocab or re.sub(r"(ies|es|s|ing|ed)$", "", w) in vocab:
+                continue
+            # the right word is one the documents use a lot (3+ chunks), with the same first two letters and similar length; a plain stem (industry -> industri) is not a typo
+            near = [t for t, n in vocab.items() if n >= 3 and t[:2] == w[:2] and abs(len(t) - len(w)) <= 2 and not (w.endswith('y') and t == w[:-1] + 'i')]
+            m = difflib.get_close_matches(w, near, n=1, cutoff=0.74)
+            if m:
+                fixes[w] = m[0]
+    return keep + list(fixes.values()), fixes
+
+
 def search(q: str, limit=5, doc_ids: list[int] | None = None):
-    terms = " OR ".join(f'"{w}"' for w in q.replace('"', " ").split() if w)
+    terms_list, _ = understand(q)
+    terms = " OR ".join(f'"{w}"' for w in dict.fromkeys(terms_list) if w)
     if not terms:
         return []
     scope = ""

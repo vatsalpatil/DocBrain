@@ -307,23 +307,46 @@ def _images_for(question: str, hits: list[dict], scope: list[int] | None) -> lis
     return out
 
 
+FOLLOW_UP = re.compile(r"^(it|that|this|they|those|these|and|also|what about|how about|so|then|yes|no|ok|okay)\b", re.I)
+
+
+def _retrieval_query(question: str, history: list[dict]) -> str:
+    """Short follow-ups ('it is hari krishna') are searched together with the previous question so context is not lost."""
+    prev = next((m["content"] for m in reversed(history or []) if m.get("role") == "user" and m.get("content")), "")
+    if prev and (len(question.split()) <= 6 or FOLLOW_UP.match(question.strip())):
+        return f"{prev[:300]} {question}"
+    return question
+
+
 @app.post("/api/ask/stream")
 def ask_stream(body: Ask):
     """Server-sent events: one `sources` event, many `token` events, then `done` (or `error`)."""
     import json
 
     scope = _scope(body.folder_id, body.doc_id, body.folder_ids, body.doc_ids)
-    hits = store.search(body.question, 4, scope)
-    images = _images_for(body.question, hits, scope)
+    query = _retrieval_query(body.question, body.history)
+    hits = store.search(query, 4, scope)
+    fixes = store.understand(query)[1]
+    asked = body.question + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
+    images = _images_for(query, hits, scope)
 
     def gen():
         ev = lambda o: f"data: {json.dumps(o)}\n\n"
         yield ev({"type": "sources", "sources": sorted({h["name"] for h in hits})})
         meta: dict = {}
+        if not hits:  # nothing relevant: say so plainly and point to what IS here (no AI call, no tokens)
+            names = [d["name"] for d in store.list_docs() if scope is None or d["id"] in scope][:6]
+            msg = "I couldn't find anything about that in the selected documents." + (f" They cover: {', '.join(names)}. Try rephrasing, or ask about one of those." if names else " Add some files first.")
+            yield ev({"type": "token", "text": msg})
+            yield ev({"type": "done", "model": None, "reason": None, "key": None, "tokens": 0, "switched": 0, "skipped": 0, "images": 0, "cited": []})
+            return
         try:
-            for piece in ai.stream_answer(body.question, hits, body.history, meta, images):
+            text = ""
+            for piece in ai.stream_answer(asked, hits, body.history, meta, images):
+                text += piece
                 yield ev({"type": "token", "text": piece})
-            yield ev({"type": "done", "model": meta.get("model"), "reason": meta.get("reason"), "key": meta.get("key"),
+            cited = sorted({h["name"] for h in hits if h["name"] in text})
+            yield ev({"type": "done", "cited": cited, "model": meta.get("model"), "reason": meta.get("reason"), "key": meta.get("key"),
                       "tokens": meta.get("tokens"), "switched": meta.get("switched", 0), "skipped": meta.get("skipped", 0),
                       "images": len(images)})
         except Exception as e:
