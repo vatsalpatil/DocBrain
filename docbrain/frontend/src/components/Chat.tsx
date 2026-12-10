@@ -63,11 +63,11 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
 
   const patchLast = (f: (m: Msg) => Msg) => setMsgs((m) => [...m.slice(0, -1), f(m[m.length - 1])])
 
-  const scroller = useRef<HTMLDivElement>(null)
+  const hist = useRef(-1) // position while stepping back through earlier messages (-1 = not browsing)
   async function send(text: string) {
     const question = text.trim()
     if (!question || busy) return
-    dict.cancel()
+    dict.cancel(); hist.current = -1
     const cmd = parseCommand(question, folders)
     if (cmd) { // organising files: done locally, no AI call, no tokens
       setQ(''); dirty.current = true
@@ -112,7 +112,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
 
   return (
     <div className="flex h-full w-full flex-col">
-      <div ref={scroller} className="flex-1 overflow-auto px-3 [scrollbar-gutter:stable] sm:px-6" aria-live="polite">
+      <div className="flex-1 overflow-auto px-3 [scrollbar-gutter:stable] sm:px-6" aria-live="polite">
        <div className="mx-auto max-w-3xl space-y-6 py-4">
         {!msgs.length && (
           <div className="flex flex-col items-center gap-4 pt-16 text-center">
@@ -169,8 +169,17 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); onFiles(e.clipboardData.files) } }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(q) }
-            else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !q.trim() && !e.altKey && !e.ctrlKey && !e.metaKey) { // empty box: arrows scroll the conversation
-              e.preventDefault(); scroller.current?.scrollBy({ top: e.key === 'ArrowUp' ? -90 : 90, behavior: 'smooth' })
+            else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { // like a terminal / Claude: step through your earlier messages
+              const sent = msgs.filter((m) => m.role === 'user').map((m) => m.text)
+              const el = e.currentTarget
+              if (!sent.length || (hist.current < 0 && q.trim())) return
+              if (hist.current >= 0 && q !== sent[sent.length - 1 - hist.current]) { hist.current = -1; return } // edited: leave the arrows alone
+              if (e.key === 'ArrowUp' && hist.current < 0 && el.selectionStart !== 0 && q) return
+              e.preventDefault()
+              const next = e.key === 'ArrowUp' ? Math.min(hist.current + 1, sent.length - 1) : hist.current - 1
+              if (e.key === 'ArrowDown' && hist.current < 0) return
+              hist.current = next; setQ(next < 0 ? '' : sent[sent.length - 1 - next])
+              requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
             }
           }}
           className={cn('max-h-40 min-h-9 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground', dict.active ? 'basis-full' : 'flex-1')}
