@@ -9,7 +9,7 @@ import os
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import ai, insights, store
+from . import ai, insights, store, web
 
 # Host checking is off because the site password (checked for every request, /mcp included) is the protection.
 mcp = FastMCP("docbrain", stateless_http=True, json_response=True, streamable_http_path="/",
@@ -82,3 +82,9 @@ def ingest_file(path: str) -> dict:
     """Read a file that exists on the SERVER's disk (pdf, docx, pptx, xlsx, csv, json, audio, video, image) and store it."""
     from . import main
     return main.ingest(path, os.path.basename(path))
+
+
+@mcp.tool()
+def web_search(query: str, limit: int = 5) -> list[dict]:
+    """Search the public web (free, no key): title, url, snippet and, for the top results, the start of the page text."""
+    return web.search(query, min(max(limit, 1), 8))

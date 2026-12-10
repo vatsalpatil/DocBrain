@@ -67,7 +67,7 @@ export type StreamEvent =
   | { type: 'sources'; sources: string[] }
   | { type: 'step'; title: string; detail?: string }
   | { type: 'token'; text: string }
-  | { type: 'done'; model: string | null; reason?: string | null; key?: string | null; tokens?: number | null; switched?: number; skipped?: number; images?: number; cited?: string[] }
+  | { type: 'done'; model: string | null; reason?: string | null; key?: string | null; tokens?: number | null; switched?: number; skipped?: number; images?: number; cited?: string[]; web?: { name: string; url: string; title: string }[] }
   | { type: 'error'; message: string }
 
 /** Streams an answer; calls onEvent for every server-sent event. Abort with the signal. */
@@ -77,10 +77,11 @@ export async function askStream(
   onEvent: (e: StreamEvent) => void,
   signal?: AbortSignal,
   scope: Scope = { folders: [], docs: [] },
+  web = false,
 ) {
   const r = await fetch('/api/ask/stream', {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, history, folder_ids: scope.folders, doc_ids: scope.docs }),
+    body: JSON.stringify({ question, history, folder_ids: scope.folders, doc_ids: scope.docs, web }),
   })
   if (!r.ok || !r.body) throw new Error(`Request failed (${r.status})`)
   const reader = r.body.getReader()

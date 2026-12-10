@@ -1,7 +1,7 @@
 import { DEFAULT_FORMATS, isDownloadOnly, wantedFormats } from '@/lib/exportIntent'
 import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
-import { ArrowUp, Check, Copy, FileText, Loader2, Mic, Paperclip, Sparkles, Square, Undo2, User, X } from 'lucide-react'
+import { ArrowUp, Check, Copy, Globe, FileText, Loader2, Mic, Paperclip, Sparkles, Square, Undo2, User, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
 import { Thinking } from '@/components/Thinking'
@@ -36,6 +36,7 @@ function CopyButton({ text, label, className }: { text: string; label: string; c
 export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, onScope, pending, onPendingUsed, onFiles }: Props) {
   const [msgs, setMsgs] = useState<Msg[]>(initial)
   const [q, setQ] = useState('')
+  const [web, setWeb] = useState(() => localStorage.getItem('docbrain.web') === '1') // search the web as well as your files
   const [busy, setBusy] = useState(false)
   const end = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -138,7 +139,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
         if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }))
         else if (e.type === 'step') stepQ.push({ title: e.title, detail: e.detail })
         else if (e.type === 'token') queue += e.text
-        else if (e.type === 'done') { patchLast((m) => ({ ...m, sources: e.cited ?? m.sources, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images, at: Date.now() })); window.dispatchEvent(new Event('usage-changed')) }
+        else if (e.type === 'done') { patchLast((m) => ({ ...m, sources: e.cited ?? m.sources, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images, web: e.web, at: Date.now() })); window.dispatchEvent(new Event('usage-changed')) }
         else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
       }, ctl.signal, attachedIds.length ? { folders: [], docs: attachedIds } : scope)
       streamDone = true
@@ -190,6 +191,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
                   <Thinking steps={m.steps ?? []} live={busy && last && !m.text} ms={m.thoughtMs} />
                   {m.text ? <Rich>{m.text}</Rich> : null}
                 </div>
+                {!!m.web?.length && !(busy && last) && <div className="flex flex-wrap items-center gap-1.5 text-xs"><Globe className="size-3.5 text-muted-foreground" />{m.web.map((w) => <a key={w.url} href={w.url} target="_blank" rel="noreferrer noopener" title={w.title} className="max-w-[16rem] truncate rounded-full border border-border bg-muted px-2.5 py-1 text-foreground hover:border-primary">{w.name} ↗</a>)}</div>}
                 {!!m.text && !m.error && !(busy && last) && (() => { if (m.exportOf) return <ExportBar content={m.exportOf} formats={m.exportFormats ?? DEFAULT_FORMATS} />; const f = wantedFormats(msgs[i - 1]?.text ?? ''); return f ? <ExportBar content={m.text} formats={f} /> : null })()}
                 {!!m.text && !(busy && last) && (
                   <div className="flex flex-wrap items-center gap-3">
@@ -221,6 +223,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
           </div>
         )}
         <input ref={fileInput} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = '' }} />
+        {!dict.active && <button type="button" aria-label="Search the web too" aria-pressed={web} title={web ? 'Web search is on: answers also use the internet' : 'Turn on web search (or just say "search the web")'} onClick={() => setWeb((w) => { localStorage.setItem('docbrain.web', w ? '0' : '1'); return !w })} className={cn('grid size-9 place-items-center rounded-xl hover:bg-muted', web ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground')}><Globe className="size-5" /></button>}
         {!dict.active && <button type="button" aria-label="Attach files" onClick={() => fileInput.current?.click()} className="grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"><Paperclip className="size-4" /></button>}
         <textarea
           ref={area} aria-label="Question" rows={1} value={q} placeholder={dict.active ? 'Listening…' : 'Ask about your data…'}

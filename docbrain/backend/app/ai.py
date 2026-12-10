@@ -34,6 +34,7 @@ FORMAT_BASE = (
     "If they do not answer it at all, say what is missing in one sentence, then offer 2-3 related things the excerpts DO cover as a short list the user can ask next. "
     "5) If the question is unclear or a name looks misspelled: one line saying what you understood, answer if the excerpts support it, "
     "else ask ONE short clarifying question and offer 2-3 related topics from the excerpts. "
+    "Excerpts named like a website (e.g. [en.wikipedia.org]) come from a live web search: use them when relevant, cite them the same way and say they are from the web. "
     "Cite only files you actually used."
 )
 FORMAT_RICH = (

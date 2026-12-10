@@ -791,3 +791,26 @@ def test_remote_mcp_endpoint_lists_and_runs_tools_behind_the_password(tmp_path, 
         main.ingest(str(p), "sales_2026.csv")
         r = _rpc(c, "tools/call", {"name": "search_documents", "arguments": {"query": "sales report"}}, auth, 3).json()["result"]
         assert "sales_2026.csv" in str(r)
+
+
+def test_web_search_added_when_asked_or_switched_on(client, tmp_path, monkeypatch):
+    from app import ai, web
+    p = tmp_path / "co.txt"; p.write_text("Hari Krishna Exports makes diamonds in Surat."); up(client, p)
+    add(client, "sk-or-working-0002")
+    seen = []
+    monkeypatch.setattr(web, "search", lambda q, n=5, read_pages=2: seen.append(q) or [{"title": "HK news", "url": "https://news.example.com/hk", "snippet": "HK opens a new plant", "text": "details"}])
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["New plant [news.example.com]"]}))
+    # not asked: documents only
+    _ask(client, "where does Hari Krishna make diamonds"); assert seen == []
+    # asked in words
+    ev = _ask(client, "search the web for Hari Krishna new plant")
+    assert seen == ["Hari Krishna new plant"] and ev[-1]["web"][0]["url"] == "https://news.example.com/hk"
+    assert any(e.get("type") == "step" and e["title"] == "Searching the web" for e in ev)
+    # switched on in the UI
+    r = client.post("/api/ask/stream", json={"question": "latest on Hari Krishna", "history": [], "web": True})
+    assert any(e.get("type") == "step" and e["title"] == "Searching the web" for e in _events(r))
+
+
+def test_web_fetch_blocks_private_addresses():
+    from app import web
+    assert not web._public("http://127.0.0.1:8000/api/keys") and not web._public("http://169.254.169.254/latest") and not web._public("file:///etc/passwd")

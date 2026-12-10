@@ -12,7 +12,7 @@ import shutil
 
 from fastapi import Form, Request
 
-from . import ai, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store
+from . import ai, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store, web
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -189,6 +189,7 @@ class Ask(BaseModel):
     doc_id: int | None = None
     folder_ids: list[int] = []
     doc_ids: list[int] = []
+    web: bool = False  # the user switched web search on (it also turns on when the question asks for it)
 
 
 @app.post("/api/ask")
@@ -363,6 +364,11 @@ def ask_stream(body: Ask):
     hits = store.search(query, 4, scope) or (store.sample(scope, 4) if scope else [])  # explicit choice of files = use them even without a word match
     fixes = store.understand(query)[1]
     asked = body.question + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
+    use_web = body.web or web.wants_web(body.question)
+    web_hits: list[dict] = []
+    if use_web:
+        web_hits = web.as_hits(web.search(web.clean_query(query)))
+        hits = hits[:3] + web_hits  # a few document excerpts first, then what the web says
     images = _images_for(query, hits, scope)
 
     def gen():
@@ -375,12 +381,14 @@ def ask_stream(body: Ask):
         yield step("Searching your documents", f"{n_docs} file{'s' if n_docs != 1 else ''}" + (" (all documents)" if scope is None else " in the scope you chose"))
         if not hits:
             yield step("No matching passages", "Nothing in your files matches, so I will answer as a general assistant")
+        if use_web:
+            yield step("Searching the web", (f"{len(web_hits)} result{'s' if len(web_hits) != 1 else ''}: " + ", ".join(dict.fromkeys(h["name"] for h in web_hits))) if web_hits else "No web results came back; using your documents only")
         if hits:
             by: dict = {}
             for h in hits:
                 by[h["name"]] = by.get(h["name"], 0) + 1
             yield step("Reading the best matches", ", ".join(f"{n} ({c} part{'s' if c > 1 else ''})" for n, c in by.items()))
-            yield step("Writing the answer", "Numbers, tables and charts are built only from what these files say")
+            yield step("Writing the answer", "Numbers, tables and charts are built only from what these sources say")
         meta: dict = {}
         try:
             text = ""
@@ -390,7 +398,7 @@ def ask_stream(body: Ask):
             cited = sorted({h["name"] for h in hits if h["name"] in text})
             yield ev({"type": "done", "cited": cited, "model": meta.get("model"), "reason": meta.get("reason"), "key": meta.get("key"),
                       "tokens": meta.get("tokens"), "switched": meta.get("switched", 0), "skipped": meta.get("skipped", 0),
-                      "images": len(images)})
+                      "images": len(images), "web": [{"name": h["name"], "url": h["url"], "title": h["title"]} for h in web_hits if h["name"] in text]})
         except Exception as e:
             yield ev({"type": "error", "message": ai.describe_error(e)})
 
