@@ -20,6 +20,23 @@ app = FastAPI(title="DocBrain")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["*"], allow_headers=["*"])
 
 
+@app.middleware("http")
+async def require_password(request: Request, call_next):
+    """Optional sign-in for a public server: set DOCBRAIN_PASSWORD and the browser asks for it (any username). Unset = open (local use)."""
+    pw = os.getenv("DOCBRAIN_PASSWORD")
+    if pw:
+        import base64
+        import secrets
+        given = ""
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("basic "):
+            try: given = base64.b64decode(auth[6:]).decode().partition(":")[2]
+            except Exception: given = ""
+        if not secrets.compare_digest(given.encode(), pw.encode()):
+            return Response("Sign in required", status_code=401, headers={"WWW-Authenticate": 'Basic realm="DocBrain"'})
+    return await call_next(request)
+
+
 def ingest(path: str, name: str, folder_id: int | None = None) -> dict:
     kind = os.path.splitext(name)[1].lower().lstrip(".")
     text = parsers.extract_text(path)
@@ -442,3 +459,10 @@ def doc_file(doc_id: int, request: Request, download: bool = False):
             f.seek(start); data = f.read(end - start + 1)
         return Response(data, status_code=206, media_type=mime, headers={**headers, "Content-Range": f"bytes {start}-{end}/{size}"})
     return FileResponse(p, media_type=mime, headers=headers)
+
+
+# Serve the built web app from the same server (used by the Docker image; absent in local dev where Vite serves it).
+_STATIC = os.getenv("DOCBRAIN_STATIC", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static"))
+if os.path.isdir(_STATIC):
+    from fastapi.staticfiles import StaticFiles
+    app.mount("/", StaticFiles(directory=_STATIC, html=True), name="web")

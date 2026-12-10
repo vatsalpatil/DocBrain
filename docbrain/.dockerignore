@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/__pycache__
+**/.venv
+**/*.db
+**/settings.json
+**/usage.json
+**/uploads
+samples
+*.log

@@ -754,3 +754,15 @@ def test_file_name_matches_question_and_chosen_files_are_used_even_without_word_
     ev = client.post("/api/ask/stream", json={"question": "what is the total", "history": [], "doc_ids": [r["id"]]})
     out = _events(ev)
     assert out[0]["sources"] == ["sales_2026.csv"] and "couldn't find" not in "".join(e.get("text", "") for e in out)
+
+
+def test_password_gate(client, monkeypatch):
+    monkeypatch.setenv("DOCBRAIN_PASSWORD", "s3cret")
+    import base64
+    assert client.get("/api/documents").status_code == 401
+    good = {"Authorization": "Basic " + base64.b64encode(b"me:s3cret").decode()}
+    bad = {"Authorization": "Basic " + base64.b64encode(b"me:nope").decode()}
+    assert client.get("/api/documents", headers=bad).status_code == 401
+    assert client.get("/api/documents", headers=good).status_code == 200
+    monkeypatch.delenv("DOCBRAIN_PASSWORD")
+    assert client.get("/api/documents").status_code == 200

@@ -1,0 +1,21 @@
+# Nixpacks build for Dokploy. Set the service's "Build Path" (base directory) to /docbrain.
+# One process serves the API and the built web app on port 8000.
+[phases.setup]
+nixPkgs = ["python312", "nodejs_22", "ffmpeg"]
+nixLibs = ["stdenv.cc.cc.lib", "zlib"]   # native libraries needed by av / ctranslate2 (speech to text)
+
+[phases.install]
+cmds = [
+  "python -m venv /opt/venv",
+  "/opt/venv/bin/pip install --no-cache-dir -r backend/requirements.txt",
+  "cd frontend && npm ci",
+]
+
+[phases.build]
+cmds = [
+  "cd frontend && npm run build",
+  "mkdir -p backend/static && cp -r frontend/dist/. backend/static/",
+]
+
+[start]
+cmd = "cd backend && /opt/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000"
