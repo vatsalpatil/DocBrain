@@ -2,6 +2,7 @@ import { BarChart3, Database, FileText, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { insights as getInsights, summary as getSummary, type Doc, type Insights } from '@/api'
 import { Rich } from '@/components/Rich'
+import { UsageDonut } from '@/components/UsageDonut'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 const ACTIONS = ['Summarize', 'Key figures and dates', 'Action items and decisions']
@@ -49,6 +50,11 @@ export function Dashboard({ docs, selected, onAsk, onView }: { docs: Doc[]; sele
           </CardContent>
         </Card>
       )}
+
+      <Card className="glass">
+        <CardHeader><CardTitle>AI usage</CardTitle></CardHeader>
+        <CardContent><UsageDonut /></CardContent>
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="glass">

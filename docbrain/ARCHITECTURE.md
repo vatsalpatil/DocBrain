@@ -1,0 +1,89 @@
+# DocBrain architecture and flow
+
+These diagrams are also shown in the app, on the **How it works** tab.
+
+## Architecture - what talks to what
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser - React, Vite, Tailwind"]
+    UI["Dashboard, Chat, Viewer, Settings"]
+  end
+  subgraph API["FastAPI backend"]
+    UP["Upload and parse"]
+    SR["Search - SQLite FTS5"]
+    RT["Model router"]
+    KP["Key pool and failover"]
+    EX["Export - docx, pptx, pdf, xlsx"]
+  end
+  subgraph Store["Local storage"]
+    DB[("SQLite database")]
+    FS[("Original files")]
+    ST[("Settings and usage")]
+  end
+  W["Whisper worker - audio and video"]
+  OR["OpenRouter - AI models"]
+  MCP["MCP server - for AI assistants"]
+  UI -->|"REST and streaming"| API
+  UP --> W
+  UP --> DB
+  UP --> FS
+  SR --> DB
+  RT --> KP
+  KP --> OR
+  KP --> ST
+  MCP --> DB
+```
+
+## Step flow 1 - from file to searchable knowledge
+
+```mermaid
+flowchart TD
+  A["Drop, pick or paste a file"] --> B{"Under 50 MB and a supported type?"}
+  B -- "No" --> X["Clear error message, nothing stored"]
+  B -- "Yes" --> C["Detect the format"]
+  C --> D["Extract text: PDF, Word, slides, sheets, JSON, images with OCR, audio and video with Whisper"]
+  D --> E["Split into chunks and index with FTS5"]
+  E --> F["Keep the original for the viewer"]
+  F --> G["Shows in the folder tree and dashboard"]
+```
+
+## Step flow 2 - from question to streamed answer
+
+```mermaid
+sequenceDiagram
+  participant U as You
+  participant UI as Chat UI
+  participant API as FastAPI
+  participant S as Search index
+  participant R as Router
+  participant O as OpenRouter
+  U->>UI: Ask a question, optionally scoped to a folder
+  UI->>API: POST /api/ask/stream
+  API->>S: Find the best matching chunks
+  S-->>API: Sources
+  API->>R: Classify the question and rank models
+  R-->>API: Best model first, fallbacks after
+  API->>O: Prompt with the sources, using key 1
+  alt rate limit or model error
+    API->>O: Retry with the next key or next model
+  end
+  O-->>API: Tokens stream in
+  API-->>UI: Server-sent events
+  UI-->>U: Markdown, tables, charts, diagrams, files
+```
+
+## The steps
+
+| # | Step | What happens | Where |
+|---|---|---|---|
+| 1 | **Add your data** | Drag and drop, choose files, paste, or record your voice. Files go into any folder you pick. Limit: 50 MB per file. | Sidebar, drop zone, chat input |
+| 2 | **Read every format** | Each file type has its own reader: PDF, Word, PowerPoint, Excel and CSV, JSON, text, images (OCR), and audio or video (Whisper speech-to-text in a separate process). | backend/app/parsers.py |
+| 3 | **Index it** | Text is split into chunks and stored in SQLite with full-text search (FTS5), so lookups take milliseconds and nothing leaves your computer. | backend/app/store.py |
+| 4 | **Organise** | Nested folders with drag and drop, rename and delete. A folder can scope the chat so answers only use that project. | Sidebar, /api/folders |
+| 5 | **See the original** | The viewer plays video and audio, shows PDFs and images, renders CSV and Excel as tables, slides as cards, and formats JSON and text. | Viewer, /api/documents/{id}/file |
+| 6 | **Ask questions** | Your question finds the best matching chunks (the sources). Only those are sent to the AI, which keeps answers grounded and cheap. | /api/ask/stream |
+| 7 | **Pick the right model** | The router checks if the question needs vision, a long context or deeper analysis, then ranks free and paid models. If a model or key is rate-limited it fails over to the next one. | backend/app/router.py, ai.py |
+| 8 | **Get rich answers** | Answers stream live as Markdown with tables, KPI cards, charts, flow diagrams and downloadable files (docx, pptx, pdf, xlsx, md, txt). | Chat, Rich.tsx, /api/export |
+| 9 | **Track usage** | The donut shows tokens or credit used versus remaining, per key, in real time. Set a budget to get a percentage even on uncapped keys. | Dashboard, Settings |
+| 10 | **Use it from other tools** | An MCP server exposes search, list, ask, insights and ingest so AI assistants can use your documents directly. | backend/mcp_server.py |

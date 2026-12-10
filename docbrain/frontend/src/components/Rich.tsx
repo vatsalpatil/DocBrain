@@ -32,17 +32,19 @@ function Mermaid({ code }: { code: string }) {
   const id = 'm' + useId().replace(/:/g, '')
   const [svg, setSvg] = useState('')
   const [err, setErr] = useState('')
+  const [mode, setMode] = useState(document.documentElement.dataset.mode)
+  useEffect(() => { const f = () => setMode(document.documentElement.dataset.mode); window.addEventListener('appearance-changed', f); return () => window.removeEventListener('appearance-changed', f) }, [])
   useEffect(() => {
     let live = true
     import('mermaid').then(async ({ default: mermaid }) => {
-      mermaid.initialize({ startOnLoad: false, theme: 'dark', securityLevel: 'strict' })
+      mermaid.initialize({ startOnLoad: false, theme: document.documentElement.dataset.mode === 'light' ? 'default' : 'dark', securityLevel: 'strict' })
       for (const [n, src] of [code, repair(code)].entries()) {
         try { const r = await mermaid.render(id + n, src); if (live) { setSvg(r.svg); setErr('') } return }
         catch (e) { if (n === 1 && live) setErr((e as Error).message) }
       }
     })
     return () => { live = false }
-  }, [code, id])
+  }, [code, id, mode])
   if (err) return <details className="text-xs text-amber-300"><summary>Diagram could not be drawn - show source</summary><pre>{code}</pre></details>
   return (
     <figure className="rounded-lg border border-border bg-black/30 p-3">

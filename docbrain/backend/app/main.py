@@ -5,7 +5,7 @@ import tempfile
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 import shutil
 
@@ -183,6 +183,7 @@ class SettingsIn(BaseModel):
     model: str | None = None
     model_mode: str | None = None
     prefer_free: bool | None = None
+    token_budget: int | None = Field(None, ge=0, le=10**12)
 
 
 @app.get("/api/settings")
@@ -194,7 +195,7 @@ def get_settings():
 def put_settings(body: SettingsIn):
     if body.model and body.model.strip():
         settings.set_model(body.model.strip())
-    settings.set_prefs(body.model_mode, body.prefer_free)
+    settings.set_prefs(body.model_mode, body.prefer_free, body.token_budget)
     return settings.public()
 
 
@@ -244,7 +245,14 @@ def usage():
                     "requests": s.get("requests", 0), "prompt_tokens": s.get("prompt_tokens", 0),
                     "completion_tokens": s.get("completion_tokens", 0), "errors": s.get("errors", 0),
                     "last_error": s.get("last_error"), "exhausted": s.get("exhausted_until", 0) > now, "remote": rm})
-    return {"keys": out, "total_tokens": sum(x["prompt_tokens"] + x["completion_tokens"] for x in out), "at": now}
+    return {"keys": out, "total_tokens": sum(x["prompt_tokens"] + x["completion_tokens"] for x in out), "at": now,
+            "token_budget": settings.token_budget()}
+
+
+@app.post("/api/usage/reset")
+def usage_reset():
+    settings.reset_usage()
+    return {"ok": True}
 
 
 @app.get("/api/models")

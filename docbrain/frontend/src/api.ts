@@ -39,9 +39,9 @@ export function upload(file: File, folderId: number | null = null) {
 }
 
 export type KeyInfo = { id: string; label: string; hint: string; enabled: boolean; exhausted: boolean }
-export type Settings = { keys: KeyInfo[]; has_key: boolean; model: string; model_mode: 'auto' | 'manual'; prefer_free: boolean }
+export type Settings = { keys: KeyInfo[]; has_key: boolean; model: string; model_mode: 'auto' | 'manual'; prefer_free: boolean; token_budget: number }
 export const getSettings = () => fetch('/api/settings').then(j<Settings>)
-export const saveSettings = (body: { model?: string; model_mode?: 'auto' | 'manual'; prefer_free?: boolean }) =>
+export const saveSettings = (body: { model?: string; model_mode?: 'auto' | 'manual'; prefer_free?: boolean; token_budget?: number }) =>
   fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(j<Settings>)
 export const addKey = (key: string, label: string) =>
   fetch('/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, label }) }).then(j<Settings>)
@@ -54,7 +54,8 @@ export type KeyUsage = {
   errors: number; last_error: string | null; exhausted: boolean
   remote: { ok: boolean; error?: string; limit?: number | null; remaining?: number | null; usage?: number; daily?: number; free_tier?: boolean }
 }
-export type Usage = { keys: KeyUsage[]; total_tokens: number; at: number }
+export type Usage = { keys: KeyUsage[]; total_tokens: number; at: number; token_budget: number }
+export const resetUsage = () => fetch('/api/usage/reset', { method: 'POST' }).then(j<{ ok: boolean }>)
 export const getUsage = () => fetch('/api/usage').then(j<Usage>)
 
 export type ModelInfo = { id: string; name: string; free: boolean; context: number | null; input?: string[] }

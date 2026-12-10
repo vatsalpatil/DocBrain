@@ -1,6 +1,7 @@
 import { Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { addKey, getSettings, listModels, patchKey, removeKey, saveSettings, type ModelInfo, type Settings } from '@/api'
+import { AppearanceSection } from '@/components/AppearanceSection'
 import { UsagePanel } from '@/components/UsagePanel'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -56,6 +57,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <Button type="submit" disabled={!key.trim()}>Add key</Button>
           </form>
         </section>
+
+        <AppearanceSection />
 
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">Live token stats</h3>

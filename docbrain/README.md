@@ -38,3 +38,7 @@ MCP (Claude Desktop config): `{"command": "python", "args": ["<path>/backend/mcp
 ## Notes
 - Images: filename/size metadata, plus OCR if the Tesseract binary is installed. Legacy `.doc`/`.ppt` must be converted to `.docx`/`.pptx`.
 - Tests: `cd backend && pytest` (all formats, size limit, search, ask, insights, real Whisper).
+
+## Architecture and flow
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the diagrams and the 10 steps (also shown in the app on the **How it works** tab).

@@ -5,7 +5,7 @@ import wave
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main, store
+from app import main, settings, store
 
 
 @pytest.fixture()
@@ -587,3 +587,16 @@ def test_file_range_requests_for_media_seeking(client, tmp_path):
     assert client.get(f"/api/documents/{did}/file", headers={"Range": f"bytes={len(full)-3}-"}).content == full[-3:]
     assert client.get(f"/api/documents/{did}/file", headers={"Range": "bytes=9999-"}).status_code == 416
     assert client.get(f"/api/documents/{did}/file").headers["accept-ranges"] == "bytes"
+
+
+def test_token_budget_and_usage_reset(client):
+    assert client.get("/api/usage").json()["token_budget"] == 0
+    assert client.put("/api/settings", json={"token_budget": 50000}).json()["token_budget"] == 50000
+    kid = client.post("/api/keys", json={"label": "k", "key": "sk-or-test-aaaa"}).json()["keys"][-1]["id"]
+    settings.record(kid, prompt=100, completion=50)
+    u = client.get("/api/usage").json()
+    assert u["token_budget"] == 50000 and u["total_tokens"] == 150
+    assert client.put("/api/settings", json={"token_budget": -1}).status_code == 422
+    assert client.post("/api/usage/reset").json() == {"ok": True}
+    assert client.get("/api/usage").json()["total_tokens"] == 0
+    assert client.get("/api/usage").json()["token_budget"] == 50000  # budget survives a reset

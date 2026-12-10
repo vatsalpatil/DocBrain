@@ -63,9 +63,23 @@ def prefer_free() -> bool:
     return load().get("prefer_free", True)
 
 
-def set_prefs(mode: str | None = None, prefer_free_: bool | None = None):
+def token_budget() -> int:
+    return max(0, int(load().get("token_budget", 0) or 0))
+
+
+def reset_usage():
+    """Zero every key's token/request counters (start a new budget period). Keeps cooldowns."""
+    with _lock:
+        u = _read(_usage_path())
+        for s in u.values():
+            s.update(requests=0, prompt_tokens=0, completion_tokens=0, errors=0); s.pop("last_error", None)
+        _write(_usage_path(), u)
+
+
+def set_prefs(mode: str | None = None, prefer_free_: bool | None = None, budget: int | None = None):
     with _lock:
         d = load()
+        if budget is not None: d["token_budget"] = max(0, int(budget))
         if mode in ("auto", "manual"): d["model_mode"] = mode
         if prefer_free_ is not None: d["prefer_free"] = bool(prefer_free_)
         _save(d)
@@ -141,4 +155,4 @@ def public() -> dict:
     keys = [{"id": k["id"], "label": k["label"], "hint": "..." + k["key"][-4:], "enabled": k["enabled"],
              "exhausted": u.get(k["id"], {}).get("exhausted_until", 0) > now} for k in all_keys()]
     return {"keys": keys, "has_key": any(k["enabled"] for k in keys), "model": model(),
-            "model_mode": model_mode(), "prefer_free": prefer_free()}
+            "model_mode": model_mode(), "prefer_free": prefer_free(), "token_budget": token_budget()}

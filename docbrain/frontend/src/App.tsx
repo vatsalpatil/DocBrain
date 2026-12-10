@@ -1,9 +1,10 @@
-import { LayoutDashboard, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react'
+import { LayoutDashboard, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { listDocs, listFolders, upload, type Doc, type Folder } from '@/api'
 import { Chat } from '@/components/Chat'
 import { Dashboard } from '@/components/Dashboard'
 import { SettingsDialog } from '@/components/SettingsDialog'
+import { HowItWorks } from '@/components/HowItWorks'
 import { Viewer } from '@/components/Viewer'
 import { Sidebar } from '@/components/Sidebar'
 import { cn } from '@/lib/utils'
@@ -15,7 +16,7 @@ export default function App() {
   const [folder, setFolder] = useState<number | null>(null)
   const [selected, setSelected] = useState<number | null>(null)
   const [showSettings, setShowSettings] = useState(false)
-  const [tab, setTab] = useState<'dashboard' | 'chat'>('dashboard')
+  const [tab, setTab] = useState<'dashboard' | 'chat' | 'flow'>('dashboard')
   const [dragging, setDragging] = useState(false)
   const [notes, setNotes] = useState<{ id: number; text: string; bad?: boolean }[]>([])
   const [menu, setMenu] = useState(false)
@@ -55,7 +56,7 @@ export default function App() {
     refresh()
   }
 
-  const tabBtn = (id: 'dashboard' | 'chat', label: string, icon: React.ReactNode) => (
+  const tabBtn = (id: 'dashboard' | 'chat' | 'flow', label: string, icon: React.ReactNode) => (
     <button onClick={() => setTab(id)} className={cn('flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm transition', tab === id ? 'bg-primary text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}>{icon}{label}</button>
   )
 
@@ -84,6 +85,7 @@ export default function App() {
           <button aria-label="Open files menu" onClick={() => setMenu(true)} className="grid size-8 place-items-center rounded-md hover:bg-muted md:hidden"><Menu className="size-5" /></button>
           {tabBtn('dashboard', 'Dashboard', <LayoutDashboard className="size-4" />)}
           {tabBtn('chat', 'Chat', <MessageSquare className="size-4" />)}
+          {tabBtn('flow', 'How it works', <Workflow className="size-4" />)}
           <span className="flex-1" />
           {usage && usage.keys.length > 0 && (
             <button onClick={() => setShowSettings(true)} title="Open token stats" className="glass flex items-center gap-2 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:text-foreground">
@@ -93,7 +95,7 @@ export default function App() {
           <button onClick={() => setShowSettings(true)} className=" flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"><Settings className="size-4" />Settings</button>
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
-          {tab === 'dashboard'
+          {tab === 'flow' ? <HowItWorks onGo={setTab} /> : tab === 'dashboard'
             ? <Dashboard docs={docs} selected={selected} onView={setViewing} onAsk={(q) => { setPending(q); setTab('chat') }} />
             : <Chat hasDocs={docs.length > 0} folderId={folder} folderName={folders.find((f) => f.id === folder)?.name ?? null} onClearFolder={() => setFolder(null)} pending={pending} onPendingUsed={() => setPending(null)} onFiles={addFiles} />}
         </div>

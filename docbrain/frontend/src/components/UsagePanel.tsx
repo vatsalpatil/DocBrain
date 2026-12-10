@@ -1,5 +1,6 @@
 import { cn } from '@/lib/utils'
 import { fmt, useUsage } from '@/lib/useUsage'
+import { UsageDonut } from '@/components/UsageDonut'
 
 /** Live per-key token / credit stats. Remaining vs used comes from OpenRouter; token counts are measured locally. */
 export function UsagePanel() {
@@ -8,6 +9,7 @@ export function UsagePanel() {
   if (!u.keys.length) return <p className="text-sm text-muted-foreground">Add a key to see usage.</p>
   return (
     <div className="space-y-2" aria-live="polite">
+      <UsageDonut />
       {u.keys.map((k) => {
         const r = k.remote
         const pct = r.ok && r.limit ? Math.min(100, ((r.usage ?? 0) / r.limit) * 100) : null
