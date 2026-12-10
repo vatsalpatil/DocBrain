@@ -10,5 +10,5 @@ def transcribe(audio_path: str, model: str = "base") -> str:
         if os.path.exists(sidecar):  # offline demo / tests
             return open(sidecar, encoding="utf-8").read().strip()
         raise RuntimeError("Install faster-whisper or provide a .txt sidecar next to the audio.")
-    segments, _ = WhisperModel(model, compute_type="int8").transcribe(audio_path)
+    segments, _ = WhisperModel(model, device="cpu", compute_type="int8").transcribe(audio_path)
     return " ".join(s.text.strip() for s in segments)

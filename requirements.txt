@@ -1,5 +1,6 @@
 # all optional; the pipeline degrades gracefully without them
 faster-whisper
+av>=14,<17
 sounddevice
 pyttsx3
 anthropic
