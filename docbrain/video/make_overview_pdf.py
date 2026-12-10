@@ -77,7 +77,7 @@ S.append(Paragraph("Built with", H2))
 S.append(Paragraph("FastAPI, SQLite full-text search (FTS5), faster-whisper, OpenRouter, MCP (Model Context Protocol), React, Vite, TypeScript, Tailwind CSS, Playwright and ffmpeg for the tutorial video. 72 automated backend tests. Deployed with Dokploy.", P))
 S.append(Paragraph("Links", H2))
 for u, t_ in [("https://github.com/vatsalpatil/DocBrain", "DocBrain on GitHub (source, README, getting-started guide)"), ("https://docbrain.laveyent.com", "Live demo"),
-              ("https://github.com/vatsalpatil/AutoDashMaker", "AutoDashMaker: my personal open-source AI dashboard maker")]:
+              ("https://dashtor.laveyent.com", "Dashtor: my personal AI dashboard maker (live)"), ("https://github.com/vatsalpatil/AutoDashMaker", "Dashtor source code (repository name: AutoDashMaker), open source")]:
     S.append(Paragraph(f"{link(u)} &nbsp;-&nbsp; {t_}", B, bulletText="•"))
 S.append(Spacer(1, 4))
 S.append(Paragraph("Notes: the Hari Krishna Exports knowledge base in the demo uses only public information with sources and dates; the sales and inventory data is synthetic sample data created for the demo.", SM))
