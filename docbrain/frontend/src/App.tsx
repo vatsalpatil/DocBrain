@@ -1,5 +1,6 @@
 import { Database, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { UsageBadge } from '@/components/UsageBadge'
 import { createFolder, listDocs, listFolders, upload, type Doc, type Folder, type Scope } from '@/api'
 import { Chat } from '@/components/Chat'
 import { ChatHistory } from '@/components/ChatHistory'
@@ -8,7 +9,7 @@ import { SettingsPage } from '@/components/SettingsPage'
 import { HowItWorks } from '@/components/HowItWorks'
 import { Viewer } from '@/components/Viewer'
 import { cn } from '@/lib/utils'
-import { fmt, useUsage } from '@/lib/useUsage'
+import { useUsage } from '@/lib/useUsage'
 import { useChats } from '@/lib/chats'
 
 type Tab = 'chat' | 'data' | 'flow' | 'settings'
@@ -43,7 +44,7 @@ export default function App() {
   const ask = (q: string) => { hist.newChat(); setPending(q); setTab('chat') }
 
   const usage = useUsage(5000)
-  const live = usage?.keys.filter((k) => k.enabled && !k.exhausted).length
+  const live = usage?.keys.filter((k) => k.enabled && !k.exhausted).length ?? 0
 
   const refresh = useCallback(() => Promise.all([listDocs(), listFolders()]).then(([d, f]) => {
     setDocs(d); setFolders(f)
@@ -106,9 +107,7 @@ export default function App() {
           {tabBtn('flow', 'How it works', <Workflow className="size-4" />)}
           <span className="flex-1" />
           {usage && usage.keys.length > 0 && (
-            <button onClick={() => { sessionStorage.setItem('settingsSection', 'usage'); setTab('settings') }} title="Open usage in Settings" className="glass flex items-center gap-2 rounded-full border border-border px-3 py-1 text-xs text-muted-foreground hover:text-foreground">
-              <span className={cn('size-2 rounded-full', live ? 'bg-green-400' : 'bg-amber-400')} />{fmt(usage.total_tokens)} tokens · {live}/{usage.keys.length} keys ready
-            </button>
+            <UsageBadge usage={usage} live={live} onSettings={() => { sessionStorage.setItem('settingsSection', 'usage'); setTab('settings') }} />
           )}
           {tabBtn('settings', 'Settings', <Settings className="size-4" />)}
         </div>
