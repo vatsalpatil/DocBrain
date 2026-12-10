@@ -95,7 +95,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
     const ctl = (abort.current = new AbortController())
     // Pacing: each step of the thinking appears about every 900 ms, then the answer types out at a calm, readable speed
-    // (a fixed 3 characters every 40 ms (about 75 a second) however fast the model produces text, with a small cushion so it never stops and starts).
+    // (a fixed 4 characters every 40 ms (about 100 a second) however fast the model produces text, with a small cushion so it never stops and starts).
     let queue = ''
     const stepQ: { title: string; detail?: string }[] = []
     let stepAt = 0, flow = false, streamDone = false
@@ -105,8 +105,8 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       if (stepQ.length && now - stepAt >= 900) { const st = stepQ.shift()!; stepAt = now; patchLast((m) => ({ ...m, steps: [...(m.steps ?? []), st] })); return }
       if (stepQ.length || !queue) return
       if (!streamDone && queue.length < 60) return // keep a small cushion so a slow model never makes the typing stop and start
-      if (!flow) { if (now - stepAt < 800) return; flow = true; patchLast((m) => ({ ...m, thoughtMs: now - t0 })) } // brief pause after the last step
-      const n = Math.min(queue.length, queue.length > 1500 ? 6 : 3)
+      if (!flow) { if (now - stepAt < 900) return; flow = true; patchLast((m) => ({ ...m, thoughtMs: now - t0 })) } // brief pause after the last step
+      const n = Math.min(queue.length, queue.length > 1500 ? 7 : 4)
       const piece = queue.slice(0, n); queue = queue.slice(n)
       patchLast((m) => ({ ...m, text: m.text + piece }))
     }, 40)
