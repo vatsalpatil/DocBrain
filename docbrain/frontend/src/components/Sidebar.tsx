@@ -1,16 +1,16 @@
-import { ChevronDown, ChevronRight, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, Layers, Pencil, Trash2, Upload } from 'lucide-react'
+import { Eye, ChevronDown, ChevronRight, FileText, Folder as FolderIcon, FolderOpen, FolderPlus, Layers, Pencil, Trash2, Upload } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { ACCEPT, MAX_MB, createFolder, deleteDoc, deleteFolder, moveDoc, moveFolder, renameFolder, upload, type Doc, type Folder } from '@/api'
 import { cn } from '@/lib/utils'
 
 type Props = {
   docs: Doc[]; folders: Folder[]; selected: number | null; folder: number | null
-  onSelect: (id: number) => void; onFolder: (id: number | null) => void; onChange: () => void
+  onSelect: (id: number) => void; onView: (id: number) => void; onFolder: (id: number | null) => void; onChange: () => void
 }
 
 const DRAG = 'application/x-docbrain'
 
-export function Sidebar({ docs, folders, selected, folder, onSelect, onFolder, onChange }: Props) {
+export function Sidebar({ docs, folders, selected, folder, onSelect, onView, onFolder, onChange }: Props) {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<string[]>([])
@@ -108,9 +108,10 @@ export function Sidebar({ docs, folders, selected, folder, onSelect, onFolder, o
   const fileRow = (d: Doc, depth: number) => (
     <li key={d.id} draggable onDragStart={(e) => e.dataTransfer.setData(DRAG, `doc:${d.id}`)}
       className={cn('group flex items-center gap-2 rounded-md py-1 pr-1 text-sm', selected === d.id ? 'bg-muted' : 'hover:bg-muted')} style={{ paddingLeft: depth * 14 + 22 }}>
-      <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onSelect(d.id)}>
+      <button className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onSelect(d.id)} onDoubleClick={() => onView(d.id)} title="Click to select, double-click to preview">
         <FileText className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{d.name}</span>
       </button>
+      <button aria-label={`Preview ${d.name}`} title="Preview" className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => onView(d.id)}><Eye className="size-4 text-muted-foreground hover:text-foreground" /></button>
       <button aria-label={`Delete ${d.name}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => guard(() => deleteDoc(d.id))}><Trash2 className="size-4 text-muted-foreground" /></button>
     </li>
   )

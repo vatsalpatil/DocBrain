@@ -26,8 +26,12 @@ def upload_dir() -> str:
 IMAGE_KINDS = ("jpg", "jpeg", "png")
 
 
-def image_path(doc_id: int, kind: str) -> str:
+def original_path(doc_id: int, kind: str) -> str:
+    """Where the uploaded original is kept (for the viewer, downloads, and vision models)."""
     return os.path.join(upload_dir(), f"{doc_id}.{kind}")
+
+
+image_path = original_path
 
 
 def chunk(text: str, size=800, overlap=100):
@@ -53,8 +57,8 @@ def list_docs():
 
 def delete_doc(did: int):
     d = get_doc(did)
-    if d and d["kind"] in IMAGE_KINDS:
-        try: os.unlink(image_path(did, d["kind"]))
+    if d:
+        try: os.unlink(original_path(did, d["kind"]))
         except OSError: pass
     with conn() as c:
         c.execute("DELETE FROM chunks WHERE doc_id=?", (did,))

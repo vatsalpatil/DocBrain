@@ -60,17 +60,19 @@ def _json(p):
     return json.dumps(json.load(open(p, encoding="utf-8")), indent=1, ensure_ascii=False)
 
 
-_model = None
-
-
 def _media(p):
-    """Audio and video: faster-whisper decodes both via PyAV. Model is loaded once."""
-    global _model
-    if _model is None:
-        from faster_whisper import WhisperModel
-        _model = WhisperModel(os.getenv("WHISPER_MODEL", "base"), device="cpu", compute_type="int8")
-    segs, _ = _model.transcribe(p)
-    return " ".join(s.text.strip() for s in segs)
+    """Audio and video -> text via faster-whisper, in a child process so a native crash cannot kill the server."""
+    import json
+    import subprocess
+    import sys
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    r = subprocess.run([sys.executable, "-m", "app.whisper_worker", p], cwd=here, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace", timeout=1800, stdin=subprocess.DEVNULL,
+                       env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    for line in reversed(r.stdout.strip().splitlines()):
+        if line.startswith("{"):
+            return json.loads(line)["text"]
+    raise RuntimeError(f"Transcription failed (exit {r.returncode}): {r.stderr.strip()[-300:] or 'no output'}")
 
 
 def _image(p):

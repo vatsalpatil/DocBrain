@@ -1,4 +1,5 @@
 import json
+import os
 import wave
 
 import pytest
@@ -508,3 +509,81 @@ def test_router_unit_ranking():
     assert router.rank(CATALOGUE, hard, True)[0]["id"] == "acme/big-120b:free"
     only_paid = [m for m in CATALOGUE if not m["free"]]
     assert router.rank(only_paid, need, True)[0]["id"] == "acme/paid-70b"  # relaxes free-only rather than returning nothing
+
+
+# ---------- viewer / previewer ----------
+def _upload_all(client, tmp_path):
+    ids = {}
+    for kind, path in make_all(tmp_path).items():
+        ids[kind] = up(client, path).json()["id"]
+    return ids
+
+
+def test_original_file_served_and_downloadable(client, tmp_path):
+    ids = _upload_all(client, tmp_path)
+    src = (tmp_path / "f.png").read_bytes()
+    r = client.get(f"/api/documents/{ids['png']}/file")
+    assert r.status_code == 200 and r.content == src and r.headers["content-type"] == "image/png"
+    assert r.headers["content-disposition"].startswith("inline") and r.headers["x-content-type-options"] == "nosniff"
+    assert client.get(f"/api/documents/{ids['png']}/file", params={"download": True}).headers["content-disposition"].startswith("attachment")
+    assert client.get("/api/documents/999/file").status_code == 404
+
+
+def test_preview_table_slides_markdown_json_native(client, tmp_path):
+    ids = _upload_all(client, tmp_path)
+    t = client.get(f"/api/documents/{ids['xlsx']}/preview").json()
+    assert t["type"] == "table" and t["has_original"] and t["sheets"][0]["rows"] == [["city", "sapphire"]]
+    c = client.get(f"/api/documents/{ids['csv']}/preview").json()
+    assert c["sheets"][0]["rows"] == [["name", "stone"], ["Raj", "topaz"]]
+    s = client.get(f"/api/documents/{ids['pptx']}/preview").json()
+    assert s["type"] == "slides" and s["slides"][0]["title"] == "Quarterly turnover rubies"
+    d = client.get(f"/api/documents/{ids['docx']}/preview").json()
+    assert d["type"] == "markdown" and "Invoice for emerald shipment" in d["content"]
+    j = client.get(f"/api/documents/{ids['json']}/preview").json()
+    assert j["type"] == "json" and "opal" in j["content"]
+    assert client.get(f"/api/documents/{ids['png']}/preview").json()["type"] == "image"
+    assert client.get("/api/documents/999/preview").status_code == 404
+
+
+def test_preview_docx_headings_lists_and_tables(client, tmp_path):
+    import docx
+    p = tmp_path / "rich.docx"; d = docx.Document(); d.add_heading("Title here", 0); d.add_heading("Section", 1)
+    d.add_paragraph("body text"); d.add_paragraph("bullet one", style="List Bullet")
+    t = d.add_table(rows=2, cols=2); t.cell(0, 0).text = "A"; t.cell(0, 1).text = "B"; t.cell(1, 0).text = "1"; t.cell(1, 1).text = "2"; d.save(p)
+    md = client.get(f"/api/documents/{up(client, p).json()['id']}/preview").json()["content"]
+    assert "# Title here" in md and "## Section" in md and "- bullet one" in md and "| A | B |" in md and "| 1 | 2 |" in md
+
+
+def test_preview_falls_back_to_text_for_documents_without_original(client, tmp_path):
+    ids = _upload_all(client, tmp_path)
+    os.remove(store.original_path(ids["xlsx"], "xlsx"))
+    t = client.get(f"/api/documents/{ids['xlsx']}/preview").json()
+    assert t["has_original"] is False and t["sheets"][0]["rows"][0] == ["city", "sapphire"]
+    r = client.get(f"/api/documents/{ids['xlsx']}/file")
+    assert r.status_code == 404 and "Re-upload" in r.json()["detail"]
+
+
+def test_corrupt_original_does_not_break_preview(client, tmp_path):
+    ids = _upload_all(client, tmp_path)
+    open(store.original_path(ids["docx"], "docx"), "wb").write(b"not a docx")
+    r = client.get(f"/api/documents/{ids['docx']}/preview").json()
+    assert r["type"] == "text" and "Invoice for emerald" in r["content"] and "Could not render" in r["note"]
+
+
+def test_delete_removes_original(client, tmp_path):
+    ids = _upload_all(client, tmp_path)
+    p = store.original_path(ids["csv"], "csv")
+    assert os.path.exists(p)
+    client.delete(f"/api/documents/{ids['csv']}")
+    assert not os.path.exists(p)
+
+
+def test_file_range_requests_for_media_seeking(client, tmp_path):
+    p = tmp_path / "clip.csv"; p.write_text("a,b\n" + "x,1\n" * 50); did = up(client, p).json()["id"]
+    full = client.get(f"/api/documents/{did}/file").content
+    r = client.get(f"/api/documents/{did}/file", headers={"Range": "bytes=4-9"})
+    assert r.status_code == 206 and r.content == full[4:10] and r.headers["content-range"] == f"bytes 4-9/{len(full)}"
+    assert client.get(f"/api/documents/{did}/file", headers={"Range": "bytes=-5"}).content == full[-5:]
+    assert client.get(f"/api/documents/{did}/file", headers={"Range": f"bytes={len(full)-3}-"}).content == full[-3:]
+    assert client.get(f"/api/documents/{did}/file", headers={"Range": "bytes=9999-"}).status_code == 416
+    assert client.get(f"/api/documents/{did}/file").headers["accept-ranges"] == "bytes"

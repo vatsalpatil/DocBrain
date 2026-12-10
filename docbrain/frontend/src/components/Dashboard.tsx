@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 const ACTIONS = ['Summarize', 'Key figures and dates', 'Action items and decisions']
 
-export function Dashboard({ docs, selected, onAsk }: { docs: Doc[]; selected: number | null; onAsk: (q: string) => void }) {
+export function Dashboard({ docs, selected, onAsk, onView }: { docs: Doc[]; selected: number | null; onAsk: (q: string) => void; onView: (id: number) => void }) {
   const [data, setData] = useState<Insights | null>(null)
   const [err, setErr] = useState('')
   const [ai, setAi] = useState<{ ai_summary: string | null; ai_error: string | null } | 'loading' | null>(null)
@@ -42,6 +42,7 @@ export function Dashboard({ docs, selected, onAsk }: { docs: Doc[]; selected: nu
           <CardContent className="flex flex-wrap items-center gap-2 pt-4">
             <Sparkles className="size-4 text-accent" />
             <span className="mr-2 text-sm">Ask AI about <b>{name}</b>:</span>
+            <button onClick={() => selected != null && onView(selected)} className="rounded-full bg-primary px-3 py-1 text-xs text-white">Open preview</button>
             {ACTIONS.map((a) => (
               <button key={a} onClick={() => onAsk(`${a} - for the file "${name}"`)} className="rounded-full border border-border bg-muted px-3 py-1 text-xs transition hover:border-primary">{a}</button>
             ))}

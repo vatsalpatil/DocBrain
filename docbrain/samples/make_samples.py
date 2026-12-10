@@ -2,6 +2,7 @@
 
     python samples/make_samples.py            # just create the files under samples/projects/
     python samples/make_samples.py --upload   # also create the folder tree in DocBrain and upload everything
+    python samples/make_samples.py --regenerate   # rebuild the files even if they exist
 """
 import csv
 import json
@@ -189,8 +190,9 @@ def upload():
 
 
 if __name__ == "__main__":
-    build()
-    all_formats()
-    print("Created sample files in", ROOT)
+    if "--regenerate" in sys.argv or not os.path.isdir(ROOT):  # generating is slow (audio/video); files are kept
+        build()
+        all_formats()
+        print("Created sample files in", ROOT)
     if "--upload" in sys.argv:
         upload()

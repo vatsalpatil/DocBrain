@@ -4,6 +4,7 @@ import { listDocs, listFolders, upload, type Doc, type Folder } from '@/api'
 import { Chat } from '@/components/Chat'
 import { Dashboard } from '@/components/Dashboard'
 import { SettingsDialog } from '@/components/SettingsDialog'
+import { Viewer } from '@/components/Viewer'
 import { Sidebar } from '@/components/Sidebar'
 import { cn } from '@/lib/utils'
 import { fmt, useUsage } from '@/lib/useUsage'
@@ -17,6 +18,7 @@ export default function App() {
   const [tab, setTab] = useState<'dashboard' | 'chat'>('dashboard')
   const [dragging, setDragging] = useState(false)
   const [notes, setNotes] = useState<{ id: number; text: string; bad?: boolean }[]>([])
+  const [viewing, setViewing] = useState<number | null>(null)
   const [pending, setPending] = useState<string | null>(null)
 
   const usage = useUsage(5000)
@@ -45,7 +47,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen">
-      <Sidebar docs={docs} folders={folders} selected={selected} folder={folder} onSelect={setSelected} onFolder={setFolder} onChange={refresh} />
+      <Sidebar docs={docs} folders={folders} selected={selected} folder={folder} onSelect={setSelected} onView={setViewing} onFolder={setFolder} onChange={refresh} />
       <main className="relative flex min-w-0 flex-1 flex-col gap-4 overflow-hidden p-6"
         onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false) }}
@@ -67,10 +69,11 @@ export default function App() {
         </div>
         <div className="min-h-0 flex-1 overflow-auto">
           {tab === 'dashboard'
-            ? <Dashboard docs={docs} selected={selected} onAsk={(q) => { setPending(q); setTab('chat') }} />
+            ? <Dashboard docs={docs} selected={selected} onView={setViewing} onAsk={(q) => { setPending(q); setTab('chat') }} />
             : <Chat hasDocs={docs.length > 0} folderId={folder} folderName={folders.find((f) => f.id === folder)?.name ?? null} onClearFolder={() => setFolder(null)} pending={pending} onPendingUsed={() => setPending(null)} onFiles={addFiles} />}
         </div>
       </main>
+      {viewing != null && <Viewer id={viewing} onClose={() => setViewing(null)} onAsk={(q) => { setPending(q); setTab('chat') }} />}
       {showSettings && <SettingsDialog onClose={() => setShowSettings(false)} />}
     </div>
   )

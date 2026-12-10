@@ -112,3 +112,13 @@ export const transcribe = async (blob: Blob) => {
   f.append('file', blob, `rec.${blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm'}`)
   return fetch('/api/transcribe', { method: 'POST', body: f }).then(j<{ text: string }>)
 }
+
+export type Preview = {
+  id: number; name: string; kind: string; has_original: boolean; text: string; truncated: boolean; note?: string
+  type: 'pdf' | 'image' | 'audio' | 'video' | 'table' | 'slides' | 'markdown' | 'json' | 'text'
+  content?: string
+  sheets?: { name: string; rows: string[][] }[]
+  slides?: { n: number; title: string; text: string[]; tables: string[][][]; notes: string }[]
+}
+export const preview = (id: number) => fetch(`/api/documents/${id}/preview`).then(j<Preview>)
+export const fileUrl = (id: number, download = false) => `/api/documents/${id}/file${download ? '?download=true' : ''}`

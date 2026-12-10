@@ -1,16 +1,17 @@
 import os
+import re
 import tempfile
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 import shutil
 
-from fastapi import Form
+from fastapi import Form, Request
 
-from . import ai, export, insights, parsers, router, settings, store
+from . import ai, export, insights, parsers, preview, router, settings, store
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -24,9 +25,8 @@ def ingest(path: str, name: str, folder_id: int | None = None) -> dict:
     if not text.strip():
         raise parsers.UnsupportedFile("No readable text found in file")
     did = store.add_doc(name, kind, text, folder_id)
-    if kind in store.IMAGE_KINDS:  # keep the original so vision models can actually look at it
-        os.makedirs(store.upload_dir(), exist_ok=True)
-        shutil.copyfile(path, store.image_path(did, kind))
+    os.makedirs(store.upload_dir(), exist_ok=True)  # keep the original: viewer, download, vision models
+    shutil.copyfile(path, store.original_path(did, kind))
     return {"id": did, "name": name, "chars": len(text), "folder_id": folder_id}
 
 
@@ -324,3 +324,42 @@ def transcribe(file: UploadFile = File(...)):
         raise HTTPException(422, f"Could not read the recording: {e}")
     finally:
         os.unlink(t.name)
+
+
+import mimetypes
+
+mimetypes.add_type("audio/mp4", ".m4a"); mimetypes.add_type("video/quicktime", ".mov"); mimetypes.add_type("text/tab-separated-values", ".tsv")
+
+
+@app.get("/api/documents/{doc_id}/preview")
+def doc_preview(doc_id: int):
+    doc = store.get_doc(doc_id)
+    if not doc:
+        raise HTTPException(404, "Not found")
+    p = store.original_path(doc_id, doc["kind"])
+    return preview.build(doc, p if os.path.exists(p) else None)
+
+
+@app.get("/api/documents/{doc_id}/file")
+def doc_file(doc_id: int, request: Request, download: bool = False):
+    """The original upload. Served inline so PDFs, images, audio and video play in the browser."""
+    doc = store.get_doc(doc_id)
+    p = doc and store.original_path(doc_id, doc["kind"])
+    if not doc or not os.path.exists(p):
+        raise HTTPException(404, "Original file is not available (it was uploaded before previews existed). Re-upload it to enable.")
+    mime = mimetypes.guess_type(doc["name"])[0] or "application/octet-stream"
+    disp = "attachment" if download else "inline"
+    safe = doc["name"].encode("ascii", "replace").decode().replace('"', "")
+    headers = {"X-Content-Type-Options": "nosniff", "Accept-Ranges": "bytes", "Content-Disposition": f'{disp}; filename="{safe}"'}
+    rng = request.headers.get("range")
+    size = os.path.getsize(p)
+    if rng and (m := re.match(r"bytes=(\d*)-(\d*)$", rng.strip())) and (m.group(1) or m.group(2)):
+        # partial content so audio/video can seek
+        start = int(m.group(1)) if m.group(1) else max(0, size - int(m.group(2)))
+        end = min(int(m.group(2)), size - 1) if m.group(1) and m.group(2) else size - 1
+        if start >= size or start > end:
+            return Response(status_code=416, headers={"Content-Range": f"bytes */{size}"})
+        with open(p, "rb") as f:
+            f.seek(start); data = f.read(end - start + 1)
+        return Response(data, status_code=206, media_type=mime, headers={**headers, "Content-Range": f"bytes {start}-{end}/{size}"})
+    return FileResponse(p, media_type=mime, headers=headers)
