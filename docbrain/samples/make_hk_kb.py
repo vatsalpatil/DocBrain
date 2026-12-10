@@ -234,6 +234,46 @@ COUNTRIES = """# Countries, Export Markets and Country-wise Revenue (public info
 GJEPC country-wise export statistics (industry level), India customs/export data for HK's shipments (paid sources), or HK's own disclosures if it ever publishes them.
 """
 
+FACTS = """# Facts and Figures: Scale, Group Entities and Recognition (public information)
+
+Each figure is attributed; where sources disagree, both are shown. HK is privately held and publishes few official numbers.
+
+## Scale of operations
+| Measure | Reported figure | Source and caveat |
+|---|---|---|
+| Employees | About **8,000** (as of 2023) | Wikipedia |
+| Employees (earlier) | About **6,000** (as of 2018) | Older copy of the same Wikipedia page |
+| Production | More than **40,000 carats of diamonds a month** (about 500,000 carats a year) | Wikipedia |
+| Production (2022 profile) | More than **45,000 carats a month** | Natural Diamonds Council profile, 2022 |
+| Countries supplied | **79** (Wikipedia), **81** (2022 profile), **86+** (founder family site), **107-108** (company, 2025) | Counts grow with the date of the source |
+| Founded | **1992**, Surat, as a diamond cutting and polishing unit, by Savji Dholakia and his three brothers | Wikipedia, company site |
+| Headquarters | Bandra Kurla Complex (BKC), **Mumbai**; manufacturing in **Surat** | Company site |
+| Offices | Surat, Mumbai, Dubai, New York, Hong Kong, Antwerp | Company site, press |
+
+Production figures are volumes of diamonds manufactured per month, not counts of stones. Which figure is current is not stated.
+
+## Group entities and brands
+- **KISNA**: the retail jewellery brand, started in **2005**.
+- **H.K. Designs and Kisna Diamond Jewellery**: two brands established by the group in 2005 (HK Group history).
+- **H. K. Jewels Pvt. Ltd.**: named in a 2023 item as the parent company of Kisna Diamond & Gold Jewellery.
+- **Imperial Jewels**: the research and development unit set up in **2014** in Mumbai.
+- **Wholesale diamonds**: the original and largest business (natural polished diamonds sold to jewellers and brands worldwide).
+
+## Awards and recognition
+- **Padma Shri 2022** to founder-chairman **Savji Dholakia** for social work, presented at Rashtrapati Bhavan by President Ram Nath Kovind.
+- **IGJA 2024: "Most Socially Responsible Company (CSR)"**, which the company describes as its **23rd GJEPC honour**, after 22 consecutive awards over 18 continuous years.
+- **GJEPC "Most Innovative Company of the Year" 2012-13** and **JNA "Outstanding Enterprise of the Year" 2014** (Wikipedia).
+- **JWA Sustainability Award 2025** (jury's special recognition for environmental stewardship).
+- **TERI Water Sustainability Award**, category "Protect and Restore Community Water Resources" (Dholakia Foundation work).
+- **Dholakia Foundation** won a philanthropy award at the Indian Family Business Awards 2022; Savji Dholakia received the Informa Markets Jewellery **"Extraordinary 40"** award.
+
+## Giving back
+The **Dholakia Foundation** (set up in 1996 as the Hari Krishna Charitable Trust) is the group's philanthropic arm. One source credits Savji Dholakia with creating about **75 lakes** for water conservation (single-source claim).
+
+## Not found in public sources
+Number of factories, a launch year for any "HK Diamonds" brand, any lab-grown diamond subsidiary, and details of a "Sarthak Mission" or Narmada donation.
+"""
+
 SOURCES = """# Sources
 
 This knowledge base uses public information only.
@@ -257,6 +297,12 @@ This knowledge base uses public information only.
 - GJEPC Gem & Jewellery Half Yearly Report H1 FY2025 - https://www.gjepc.org/pdf/Gem-&-Jewellery-Half-Yearly-Report-H1-FY2025-Final.pdf
 - Savji Dholakia family site (HK group, 86+ countries) - https://savjidholakia.com/hk-group/
 - Company-profile listing (79 countries) - https://ghost.bitscale.ai/hari-krishna-exports-pvt-ltd
+- Wikipedia: Hari Krishna Exports (employees, production, awards) - https://en.wikipedia.org/wiki/Hari_Krishna_Exports
+- Natural Diamonds Council: Hari Krishna Group - For a Better Tomorrow (2022) - https://www.naturaldiamonds.com/ae/industry-insights-ae/diamond-industry-ae/hari-krishna-group-for-a-better-tomorrow
+- HK achievements - https://hk.co/hk-achievements
+- HK: IGJA 2024 CSR award - https://www.hk.co/blog/news/hari-krishna-exports-csr-award-igja-2024/
+- HK: Padma Shri 2022 - https://www.hk.co/blog/news/diamantaire-savjibhai-dholakia-honoured-with-padma-shri-award-2022/
+- GJEPC Solitaire: Dholakia Foundation philanthropy award 2022 - https://gjepc.org/solitaire/?p=22575
 - HK wholesale diamonds page (markets and customer types) - https://hk.co/WholesaleDiamonds
 - HK business entities - https://hk.co/services
 - HK blog: diamond manufacturer in the US - https://www.hk.co/blog/?p=1834
@@ -274,6 +320,8 @@ FAQ = [
     ("How many countries does HK export to?", "Sources differ: 79 countries (Wikipedia) or over 107 countries (a company press release)."),
     ("How many employees does HK have?", "Reported figures vary, about 6,000-6,500 in some reports and 9,000 in another; treat as approximate."),
     ("What is HK's revenue country-wise?", "HK does not publish revenue by country and no reliable public split exists. It claims sales to 79 (older), 86+ and over 107-108 (2025) countries; named markets are the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East. See 03e_countries_and_exports.md."),
+    ("How many people work at HK and how much does it produce?", "About 8,000 employees (2023; 6,000 in 2018) and more than 40,000 carats of diamonds a month (45,000+ in a 2022 profile). See 03f_facts_and_figures.md."),
+    ("What awards has HK won?", "Padma Shri 2022 to Savji Dholakia; IGJA 2024 Most Socially Responsible Company (its 23rd GJEPC honour); GJEPC Most Innovative Company 2012-13; JNA Outstanding Enterprise 2014; JWA Sustainability Award 2025; TERI Water Sustainability Award."),
     ("What is HK's turnover?", "Sources differ. About Rs 1,025 crore in FY2007-08 (founder interview), roughly USD 650 million (about Rs 4,000 crore) in 2014, Rs 5,712.7 crore for FY2023-24 per Tofler filings, and about USD 1.5 billion per Rapaport (2023). Larger numbers are unverified."),
     ("In how many Indian states does HK operate?", "HK does not publish a count. Press reports of KISNA stores name at least 14 states and union territories (UP, Delhi, Maharashtra, Karnataka, Telangana, West Bengal, Haryana, Chhattisgarh, J&K, Punjab, Uttarakhand, Odisha, Bihar, Jharkhand)."),
     ("Who are HK's clients or customers?", "HK sells to jewellers, jewellery brands and retail chains in the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East, and to Indian consumers via KISNA. It does not publish a list of named client companies."),
@@ -289,6 +337,7 @@ GAPS = """# Known Gaps (what this knowledge base does NOT contain)
 
 If a question is about any of these, the correct answer is that the documents do not say.
 - Audited financials and profit. Turnover figures exist but disagree by source (see 03d_turnover_and_india_presence.md); there is no official profit figure.
+- Number of factories, a lab-grown subsidiary, and a launch year for 'HK Diamonds' (not in public sources; see 03f_facts_and_figures.md).
 - Revenue or sales by country (not published; only country counts and named markets exist, see 03e_countries_and_exports.md).
 - An official number of Indian states served (only press-reported KISNA store locations exist).
 - Current exact employee count.
@@ -311,6 +360,7 @@ def build():
     w("03c_customers_and_markets.md", CUSTOMERS)
     w("03d_turnover_and_india_presence.md", FINANCE)
     w("03e_countries_and_exports.md", COUNTRIES)
+    w("03f_facts_and_figures.md", FACTS)
     w("04_employees_and_culture.md", PEOPLE)
     w("05_csr_sustainability_awards.md", CSR)
     w("07_sources.md", SOURCES)

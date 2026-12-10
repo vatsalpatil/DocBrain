@@ -71,7 +71,7 @@ def delete_doc(did: int):
         c.execute("DELETE FROM docs WHERE id=?", (did,))
 
 
-STOP = set("a an the of in on at to for from by with about and or but if is are was were be been am do does did has have had it its this that these those "
+STOP = set("a an the of in on at to for from by with about and or but if is are was were be been am do does did has have had many much it its this that these those "
            "i me my we our you your he she they them his her their what who whom whose which when where why how can could should would will shall may might "
            "tell show give list please also any some there here as into than then so not no yes me us".split())
 
@@ -121,7 +121,21 @@ def search(q: str, limit=5, doc_ids: list[int] | None = None):
         rows = [dict(r) for r in c.execute(
             "SELECT d.id doc_id, d.name, d.kind, snippet(chunks,0,'[',']','…',24) snippet, c.text "
             f"FROM chunks c JOIN docs d ON d.id=c.doc_id WHERE chunks MATCH ?{scope} ORDER BY rank LIMIT ?",
-            (match, *args, limit)).fetchall()]
+            (match, *args, max(limit * 8, 30))).fetchall()]
+        if len(rows) > limit:  # rerank: a chunk with a rare question word ("employees") beats one that only repeats common ones ("hari krishna")
+            import math
+            n = max(1, c.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
+            idf = {}
+            for w in words:
+                df = c.execute("SELECT MAX(doc) FROM chunks_vocab WHERE term LIKE ?", (w[:5].replace("%", "") + "%",)).fetchone()[0] or 0
+                idf[w] = math.log((n + 1) / (df + 1)) + 0.1
+            def score(r):
+                low = r["text"].lower()
+                nw = _name_words(r["name"])
+                body = sum(idf[w] * (1 + math.log(1 + min(low.count(w[:5]), 3))) for w in words if w[:5] in low)
+                named = sum(2 * idf[w] for w in words if len(w) >= 4 and any(x.startswith(w[:4]) for x in nw))  # a word in the file name says what the file is about
+                return (body + named) / (1 + len(r["text"]) / 3000)
+            rows = sorted(rows, key=score, reverse=True)[:limit]
         if len(rows) < limit:
             have = {(r["doc_id"], r["text"]) for r in rows}
             pre = {w[:4] for w in words if len(w) >= 3}

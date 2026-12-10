@@ -409,7 +409,7 @@ def ask_stream(body: Ask):
 
     scope = _scope(body.folder_id, body.doc_id, body.folder_ids, body.doc_ids)
     query = _retrieval_query(body.question, body.history)
-    hits = store.search(query, 4, scope) or (store.sample(scope, 4) if scope else [])  # explicit choice of files = use them even without a word match
+    hits = store.search(query, 5, scope) or (store.sample(scope, 4) if scope else [])  # explicit choice of files = use them even without a word match
     fixes = store.understand(query)[1]
     asked = body.question + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
     mem_hits: list[dict] = []

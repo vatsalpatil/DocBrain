@@ -21,6 +21,12 @@ This knowledge base uses public information only.
 - GJEPC Gem & Jewellery Half Yearly Report H1 FY2025 - https://www.gjepc.org/pdf/Gem-&-Jewellery-Half-Yearly-Report-H1-FY2025-Final.pdf
 - Savji Dholakia family site (HK group, 86+ countries) - https://savjidholakia.com/hk-group/
 - Company-profile listing (79 countries) - https://ghost.bitscale.ai/hari-krishna-exports-pvt-ltd
+- Wikipedia: Hari Krishna Exports (employees, production, awards) - https://en.wikipedia.org/wiki/Hari_Krishna_Exports
+- Natural Diamonds Council: Hari Krishna Group - For a Better Tomorrow (2022) - https://www.naturaldiamonds.com/ae/industry-insights-ae/diamond-industry-ae/hari-krishna-group-for-a-better-tomorrow
+- HK achievements - https://hk.co/hk-achievements
+- HK: IGJA 2024 CSR award - https://www.hk.co/blog/news/hari-krishna-exports-csr-award-igja-2024/
+- HK: Padma Shri 2022 - https://www.hk.co/blog/news/diamantaire-savjibhai-dholakia-honoured-with-padma-shri-award-2022/
+- GJEPC Solitaire: Dholakia Foundation philanthropy award 2022 - https://gjepc.org/solitaire/?p=22575
 - HK wholesale diamonds page (markets and customer types) - https://hk.co/WholesaleDiamonds
 - HK business entities - https://hk.co/services
 - HK blog: diamond manufacturer in the US - https://www.hk.co/blog/?p=1834

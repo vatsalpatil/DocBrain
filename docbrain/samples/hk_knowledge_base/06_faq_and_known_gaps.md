@@ -24,6 +24,12 @@ A: Reported figures vary, about 6,000-6,500 in some reports and 9,000 in another
 **Q: What is HK's revenue country-wise?**
 A: HK does not publish revenue by country and no reliable public split exists. It claims sales to 79 (older), 86+ and over 107-108 (2025) countries; named markets are the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East. See 03e_countries_and_exports.md.
 
+**Q: How many people work at HK and how much does it produce?**
+A: About 8,000 employees (2023; 6,000 in 2018) and more than 40,000 carats of diamonds a month (45,000+ in a 2022 profile). See 03f_facts_and_figures.md.
+
+**Q: What awards has HK won?**
+A: Padma Shri 2022 to Savji Dholakia; IGJA 2024 Most Socially Responsible Company (its 23rd GJEPC honour); GJEPC Most Innovative Company 2012-13; JNA Outstanding Enterprise 2014; JWA Sustainability Award 2025; TERI Water Sustainability Award.
+
 **Q: What is HK's turnover?**
 A: Sources differ. About Rs 1,025 crore in FY2007-08 (founder interview), roughly USD 650 million (about Rs 4,000 crore) in 2014, Rs 5,712.7 crore for FY2023-24 per Tofler filings, and about USD 1.5 billion per Rapaport (2023). Larger numbers are unverified.
 
@@ -55,6 +61,7 @@ A: A disputed claim about how the gifts are funded and a 2017 allegation of abou
 
 If a question is about any of these, the correct answer is that the documents do not say.
 - Audited financials and profit. Turnover figures exist but disagree by source (see 03d_turnover_and_india_presence.md); there is no official profit figure.
+- Number of factories, a lab-grown subsidiary, and a launch year for 'HK Diamonds' (not in public sources; see 03f_facts_and_figures.md).
 - Revenue or sales by country (not published; only country counts and named markets exist, see 03e_countries_and_exports.md).
 - An official number of Indian states served (only press-reported KISNA store locations exist).
 - Current exact employee count.
