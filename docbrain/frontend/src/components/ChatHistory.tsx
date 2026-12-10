@@ -1,11 +1,11 @@
-import { MessageSquare, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { LogOut, MessageSquare, Pencil, Plus, Search, Trash2, UserRound } from 'lucide-react'
 import { useState } from 'react'
 import { groupByDay, type Chat } from '@/lib/chats'
 import { cn } from '@/lib/utils'
 
-type Props = { chats: Chat[]; activeId: string; showActive: boolean; onSelect: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; onRename: (id: string, t: string) => void; onClearAll: () => void }
+type Props = { chats: Chat[]; activeId: string; showActive: boolean; onSelect: (id: string) => void; onNew: () => void; onDelete: (id: string) => void; onRename: (id: string, t: string) => void; onClearAll: () => void; account?: { user: string | null; onSignOut: () => void } }
 
-export function ChatHistory({ chats, activeId, showActive, onSelect, onNew, onDelete, onRename, onClearAll }: Props) {
+export function ChatHistory({ chats, activeId, showActive, onSelect, onNew, onDelete, onRename, onClearAll, account }: Props) {
   const [filter, setFilter] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const shown = chats.filter((c) => !filter || c.title.toLowerCase().includes(filter.toLowerCase()) || c.msgs.some((m) => m.text.toLowerCase().includes(filter.toLowerCase())))
@@ -44,6 +44,13 @@ export function ChatHistory({ chats, activeId, showActive, onSelect, onNew, onDe
         ))}
       </nav>
       {chats.length > 0 && <button onClick={() => { if (confirm('Delete all chat history from this browser?')) onClearAll() }} className="text-left text-xs text-muted-foreground hover:text-red-400">Clear all chats</button>}
+      {account && (
+        <div className="mt-auto flex shrink-0 items-center gap-2 border-t border-border pt-3" aria-label="Account">
+          <span className="grid size-8 shrink-0 place-items-center rounded-full bg-primary/15 text-primary"><UserRound className="size-4" /></span>
+          <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-sm font-medium">{account.user ?? 'Signed in'}</span><span className="block text-[11px] text-muted-foreground">Signed in</span></span>
+          <button type="button" onClick={account.onSignOut} aria-label="Sign out" title="Sign out" className="flex shrink-0 items-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:border-primary hover:text-foreground"><LogOut className="size-3.5" />Sign out</button>
+        </div>
+      )}
     </aside>
   )
 }

@@ -1,4 +1,4 @@
-import { Database, LogOut, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
+import { Database, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Ambient } from '@/components/Ambient'
 import { UsageBadge } from '@/components/UsageBadge'
@@ -91,7 +91,7 @@ export default function App() {
       <div style={{ ['--sw' as string]: `${collapsed ? 0 : sw}px` }}
         className={cn('fixed inset-y-0 left-0 z-30 w-72 max-w-[85vw] transition-transform md:relative md:w-[var(--sw)] md:max-w-none md:translate-x-0 md:shrink-0', menu ? 'translate-x-0' : '-translate-x-full', collapsed && 'md:overflow-hidden')}>
         <ChatHistory chats={hist.chats} activeId={hist.activeId} showActive={tab === 'chat'} onSelect={(id) => { hist.setActiveId(id); setTab('chat'); setMenu(false) }}
-          onNew={() => { hist.newChat(); setTab('chat'); setMenu(false) }} onDelete={hist.remove} onRename={hist.rename} onClearAll={hist.clearAll} />
+          onNew={() => { hist.newChat(); setTab('chat'); setMenu(false) }} onDelete={hist.remove} onRename={hist.rename} onClearAll={hist.clearAll} account={who.auth ? { user: who.user, onSignOut: signOut } : undefined} />
         {!collapsed && (
           <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar (double-click to reset)" tabIndex={0} onPointerDown={startDrag}
             onDoubleClick={() => setSw(288)} onKeyDown={(e) => { if (e.key === 'ArrowLeft') setSw((w) => clampW(w - 16)); if (e.key === 'ArrowRight') setSw((w) => clampW(w + 16)) }}
@@ -117,7 +117,6 @@ export default function App() {
             <UsageBadge usage={usage} live={live} onSettings={() => { sessionStorage.setItem('settingsSection', 'usage'); setTab('settings') }} />
           )}
           {tabBtn('settings', 'Settings', <Settings className="size-4" />)}
-          {who.auth && <button type="button" onClick={signOut} aria-label="Sign out" title={who.user ? `Signed in as ${who.user}. Click to sign out` : 'Sign out'} className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm text-muted-foreground transition hover:bg-muted hover:text-foreground"><LogOut className="size-4" /><span className="hidden sm:inline">Sign out</span></button>}
         </div>
         <div className={cn('-mx-3 -mb-3 min-h-0 flex-1 sm:-mx-6 sm:-mb-6', tab === 'chat' ? 'overflow-hidden' : 'overflow-auto px-3 pb-3 sm:px-6 sm:pb-6')}>
           {tab === 'settings' ? <SettingsPage />
