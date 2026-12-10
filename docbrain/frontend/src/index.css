@@ -47,7 +47,9 @@ button, input, textarea, select { font-family: inherit; }
 @keyframes dashmove { to { stroke-dashoffset: -12; } }
 .pipe-glow { animation: pipemove 2.4s ease-in-out infinite; }
 @keyframes pipemove { from { left: -25%; } to { left: 100%; } }
-@media (prefers-reduced-motion: reduce) { .flow-dash, .pipe-glow { animation: none; } .flow-dot { display: none; } }
+/* Animations always run; Settings > Appearance > Animations can switch them off */
+html[data-ambient="off"] .flow-dash, html[data-ambient="off"] .pipe-glow, html[data-ambient="off"] .animate-ping, html[data-ambient="off"] .animate-pulse { animation: none; }
+html[data-ambient="off"] .flow-dot { display: none; }
 
 /* Ambient background: big blurred colour orbs at different depths, drifting very slowly */
 .ambient { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; perspective: 1200px; }

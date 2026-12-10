@@ -45,7 +45,7 @@ export function AppearanceSection() {
       </div>
       <label className="flex cursor-pointer items-center gap-3 rounded-lg border border-border p-3 text-sm">
         <input type="checkbox" checked={ambient} onChange={(e) => { setAmbient(e.target.checked); applyAmbient(e.target.checked) }} className="size-4 accent-[var(--color-primary)]" />
-        <span><b>Animated background</b><span className="block text-xs text-muted-foreground">Slow, calm colour movement behind the app. Turn off to save battery.</span></span>
+        <span><b>Animations</b><span className="block text-xs text-muted-foreground">Calm background movement, flowing diagram lines and pulsing indicators. Turn off to save battery.</span></span>
       </label>
       <div>
         <p className="mb-1 text-xs text-muted-foreground">Text size</p>
