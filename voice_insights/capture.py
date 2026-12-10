@@ -4,7 +4,10 @@ import wave
 
 def record(seconds: float, path: str, rate: int = 16000) -> str:
     """Record mono 16-bit audio from the default mic into a WAV file."""
-    import sounddevice as sd  # optional dependency
+    try:
+        import sounddevice as sd
+    except ImportError:
+        raise SystemExit("Recording needs: pip install sounddevice")
 
     data = sd.rec(int(seconds * rate), samplerate=rate, channels=1, dtype="int16")
     sd.wait()
