@@ -16,7 +16,9 @@ from playwright.async_api import async_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(HERE, "work"); CLIPS = os.path.join(WORK, "clips"); os.makedirs(CLIPS, exist_ok=True)
 APP = os.environ.get("DEMO_URL", "http://localhost:8200")
-W, H = 1280, 720
+W, H = 1280, 720          # layout size
+SCALE = 1.5                # rendered at 1.5x, so the video is a true 1920x1080 (sharp text), not an enlarged 720p
+OW, OH = int(W * SCALE), int(H * SCALE)
 DUR = json.load(open(os.path.join(WORK, "audio", "durations.json")))
 
 INIT = r"""
@@ -52,7 +54,7 @@ class Cam:
     async def start(self):
         self.cdp = await self.page.context.new_cdp_session(self.page)
         self.cdp.on("Page.screencastFrame", self._frame)
-        await self.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 92, "maxWidth": W, "maxHeight": H, "everyNthFrame": 1})
+        await self.cdp.send("Page.startScreencast", {"format": "jpeg", "quality": 92, "maxWidth": OW, "maxHeight": OH, "everyNthFrame": 1})
 
     def _frame(self, p):
         self.frames.append((p["metadata"]["timestamp"], base64.b64decode(p["data"])))
@@ -83,7 +85,7 @@ class Cam:
             lines.append(f"file '{i:05d}.jpg'\nduration {max(0.001, min(nxt, t1) - a):.4f}")
         lines.append(f"file '{len(sel) - 1:05d}.jpg'")
         with open(os.path.join(d, "list.txt"), "w") as f: f.write("\n".join(lines))
-        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", os.path.join(d, "list.txt"), "-vf", f"fps=30,scale={W}:{H},format=yuv420p",
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", os.path.join(d, "list.txt"), "-vf", f"fps=30,scale={OW}:{OH}:flags=lanczos,format=yuv420p",
                         "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-r", "30", out], check=True)
         for f in os.listdir(d):
             if f.endswith(".jpg"): os.remove(os.path.join(d, f))
@@ -252,9 +254,9 @@ SCENES = {"title": sc_title, "data": sc_data, "chat": sc_chat, "scope": sc_scope
 
 async def main(names):
     async with async_playwright() as p:
-        browser = await p.chromium.launch(channel="msedge", headless=True, args=["--force-device-scale-factor=1"])
+        browser = await p.chromium.launch(channel="msedge", headless=True, args=[])
         for n in names:
-            ctx = await browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=1)
+            ctx = await browser.new_context(viewport={"width": W, "height": H}, device_scale_factor=SCALE)
             await ctx.add_init_script(INIT)
             pg = await ctx.new_page()
             cam = Cam(pg); await cam.start()
