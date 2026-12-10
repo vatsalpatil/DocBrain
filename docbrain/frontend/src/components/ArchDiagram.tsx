@@ -1,5 +1,6 @@
 import { Bot, Brain, Database, FileDown, FolderTree, Globe, History, KeyRound, LayoutDashboard, LogIn, MessageSquare, Mic, Route, Search, Settings, ShieldCheck, Sparkles, Upload, Server, FileText, HardDrive, Gauge, type LucideIcon } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Pause, Play } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 type Lane = 'ui' | 'api' | 'engine' | 'data' | 'ai'
@@ -52,19 +53,81 @@ const EDGES: [string, string][] = [
   ['parse', 'db'], ['parse', 'files'], ['search', 'db'], ['memory', 'db'], ['router', 'keys'], ['keys', 'or'], ['keys', 'cfg'], ['web', 'net'],
 ]
 
+type Hop = { a: string; b: string; text: string }
+type Scenario = { id: string; label: string; color: string; hops: Hop[] }
+/** Guided tours: each hop lights the connection between two blocks and says what happens there. */
+const SCENARIOS: Scenario[] = [
+  { id: 'ask', label: 'Ask a question', color: '#22d3ee', hops: [
+    { a: 'ui_chat', b: 'api_ask', text: 'You type a question. The chat sends it to the API and listens for a stream of events.' },
+    { a: 'api_ask', b: 'search', text: 'The question is cleaned up (typos, filler words, follow-ups) and matched against the full-text index, including file names.' },
+    { a: 'search', b: 'db', text: 'SQLite returns the best matching chunks in milliseconds.' },
+    { a: 'api_ask', b: 'memory', text: 'Related notes from earlier answers are looked up and added as dated context.' },
+    { a: 'api_ask', b: 'router', text: 'The router decides what the question needs (vision, length, depth) and ranks the models, free and efficient first.' },
+    { a: 'router', b: 'keys', text: 'The key pool picks a key. A rate-limited key or a failing model is skipped before the first word.' },
+    { a: 'keys', b: 'or', text: 'Only your question and the matching snippets go to the AI. The answer streams back and types out in the chat.' },
+  ] },
+  { id: 'upload', label: 'Add a file', color: '#34d399', hops: [
+    { a: 'ui_data', b: 'api_up', text: 'You drop a file. The API checks the 50 MB limit and the file type.' },
+    { a: 'api_up', b: 'parse', text: 'The right reader turns the file into text: PDF, Office, sheets, JSON, images with OCR.' },
+    { a: 'parse', b: 'whisper', text: 'Audio and video go to the speech worker, a separate process, and come back as text.' },
+    { a: 'parse', b: 'db', text: 'The text is split into chunks and added to the search index.' },
+    { a: 'parse', b: 'files', text: 'The original is kept so the viewer can show tables, play media and offer downloads.' },
+  ] },
+  { id: 'web', label: 'Search the web', color: '#f472b6', hops: [
+    { a: 'ui_chat', b: 'api_ask', text: 'You say "search the web" or switch on the globe.' },
+    { a: 'api_ask', b: 'web', text: 'The web module searches and reads the top pages, public addresses only.' },
+    { a: 'web', b: 'net', text: 'Only the search words leave your server, never your files.' },
+    { a: 'api_ask', b: 'router', text: 'Web excerpts join your file excerpts and go to the router.' },
+    { a: 'router', b: 'keys', text: 'A model is chosen and a key picked.' },
+    { a: 'keys', b: 'or', text: 'The answer cites both your files and the sites, with links under it.' },
+  ] },
+  { id: 'mcp', label: 'Connect an app', color: '#a78bfa', hops: [
+    { a: 'ui_mcp', b: 'api_mcp', text: 'Claude or another MCP app calls https://your-site/mcp.' },
+    { a: 'ui_login', b: 'api_auth', text: 'First time: it is sent to the sign-in page. You enter the password in your browser.' },
+    { a: 'api_auth', b: 'cfg', text: 'A token is issued and stored. It renews itself, so you sign in once.' },
+    { a: 'api_mcp', b: 'search', text: 'Tools like search_documents and ask_documents run against your index.' },
+    { a: 'search', b: 'db', text: 'Results come straight from the local database.' },
+  ] },
+  { id: 'learn', label: 'Learn from answers', color: '#fbbf24', hops: [
+    { a: 'api_ask', b: 'memory', text: 'After a grounded answer, a short note is made: question, answer, sources and date.' },
+    { a: 'memory', b: 'db', text: 'The note is saved next to your documents (up to 500, newest kept).' },
+    { a: 'api_set', b: 'memory', text: 'In Settings you can read, delete or switch off the notes at any time.' },
+  ] },
+]
+
 const box = (n: N) => ({ x: LANES[n.lane].x + 14, y: ROW0 + n.row * ROWH, w: NW[n.lane], h: NH })
 const byId = new Map(NODES.map((n) => [n.id, n]))
 
 function edgePath(a: N, b: N) {
   const A = box(a), B = box(b)
   if (a.lane === b.lane) { const cx = A.x + A.w / 2; return A.y < B.y ? `M${cx} ${A.y + A.h} L${cx} ${B.y}` : `M${cx} ${A.y} L${cx} ${B.y + B.h}` }
-  const x1 = A.x + A.w, y1 = A.y + A.h / 2, x2 = B.x, y2 = B.y + B.h / 2, d = Math.max(30, (x2 - x1) / 2)
+  const right = B.x > A.x
+  const x1 = right ? A.x + A.w : A.x, y1 = A.y + A.h / 2, x2 = right ? B.x : B.x + B.w, y2 = B.y + B.h / 2, d = Math.max(30, Math.abs(x2 - x1) / 2) * (right ? 1 : -1)
   return `M${x1} ${y1} C${x1 + d} ${y1} ${x2 - d} ${y2} ${x2} ${y2}`
 }
+const LANE_KEYS: Lane[] = ['ui', 'api', 'engine', 'data']
 
 export function ArchDiagram() {
   const [hover, setHover] = useState<string | null>(null)
   const [sel, setSel] = useState<string>('ui_chat')
+  const [sc, setSc] = useState(0)
+  const [hop, setHop] = useState(0)
+  const [playing, setPlaying] = useState(true)
+  const scn = SCENARIOS[sc]
+
+  // The tour: every hop stays lit for the same time, then the next tour starts.
+  useEffect(() => {
+    if (!playing) return
+    const t = window.setTimeout(() => {
+      if (hop + 1 < scn.hops.length) setHop(hop + 1)
+      else { setSc((sc + 1) % SCENARIOS.length); setHop(0) }
+    }, 2600)
+    return () => window.clearTimeout(t)
+  }, [playing, hop, sc, scn.hops.length])
+
+  const cur = scn.hops[hop]
+  const lit = useMemo(() => new Set(scn.hops.slice(0, hop + 1).flatMap((h) => [h.a, h.b])), [scn, hop])
+  const litEdges = useMemo(() => new Set(scn.hops.slice(0, hop + 1).map((h) => h.a + '>' + h.b)), [scn, hop])
   const focus = hover ?? sel
   const linked = useMemo(() => {
     const s = new Set<string>([focus])
@@ -73,57 +136,116 @@ export function ArchDiagram() {
   }, [focus])
   const node = byId.get(sel)!
   const tellsTo = EDGES.filter(([a, b]) => a === sel || b === sel).map(([a, b]) => byId.get(a === sel ? b : a)!.title)
+  const tour = playing && !hover
 
   return (
     <div>
+      <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Guided tours">
+        <button type="button" onClick={() => setPlaying((p) => !p)} aria-label={playing ? 'Pause the tour' : 'Play the tour'} className="flex items-center gap-1.5 rounded-full border border-border bg-card px-3 py-1.5 text-xs font-medium hover:border-primary">
+          {playing ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}{playing ? 'Pause' : 'Play tour'}
+        </button>
+        {SCENARIOS.map((x, i) => (
+          <button key={x.id} type="button" onClick={() => { setSc(i); setHop(0); setPlaying(true) }} aria-pressed={i === sc && playing}
+            className="rounded-full border px-3 py-1.5 text-xs font-medium transition" style={{ borderColor: i === sc ? x.color : 'var(--color-border)', background: i === sc ? x.color + '22' : 'transparent', color: i === sc ? x.color : 'var(--color-muted-foreground)' }}>
+            {x.label}
+          </button>
+        ))}
+      </div>
+
       <svg viewBox="0 0 1000 600" role="group" aria-label="DocBrain architecture diagram. Select a block to see what it does." className="h-auto w-full select-none">
         <defs>
           <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
+          <filter id="glow2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4" /></filter>
+          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1.5" cy="1.5" r="1" fill="var(--color-muted-foreground)" fillOpacity="0.22" /></pattern>
+          {(Object.keys(LANES) as Lane[]).map((l) => (
+            <marker key={l} id={`arr-${l}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L10 5 L0 9 z" fill={LANES[l].color} /></marker>
+          ))}
+          {(Object.keys(LANES) as Lane[]).map((l) => (
+            <linearGradient key={l} id={`lane-${l}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={LANES[l].color} stopOpacity="0.16" /><stop offset="1" stopColor={LANES[l].color} stopOpacity="0.02" /></linearGradient>
+          ))}
         </defs>
-        {(['ui', 'api', 'engine', 'data'] as Lane[]).map((l) => (
+        <rect x={0} y={0} width={1000} height={600} fill="url(#dots)" />
+
+        {LANE_KEYS.map((l) => (
           <g key={l}>
-            <rect x={LANES[l].x} y={34} width={LANES[l].w} height={546} rx={18} fill={LANES[l].color} fillOpacity={0.06} stroke={LANES[l].color} strokeOpacity={0.35} strokeDasharray="2 5" />
-            <text x={LANES[l].x + LANES[l].w / 2} y={62} textAnchor="middle" fontSize="12" fontWeight="700" letterSpacing="3" fill={LANES[l].color}>{LANES[l].label}</text>
+            <rect x={LANES[l].x} y={34} width={LANES[l].w} height={546} rx={18} fill={`url(#lane-${l})`} stroke={LANES[l].color} strokeOpacity={0.35} strokeDasharray="2 5" />
+            <rect x={LANES[l].x + LANES[l].w / 2 - 52} y={43} width={104} height={24} rx={12} fill={LANES[l].color} fillOpacity={0.14} />
+            <text x={LANES[l].x + LANES[l].w / 2} y={59} textAnchor="middle" fontSize="11" fontWeight="700" letterSpacing="2.5" fill={LANES[l].color}>{LANES[l].label}</text>
           </g>
         ))}
 
+        {/* connections: faint base line, moving dashes and one small packet each; tour hops glow and carry a comet */}
         {EDGES.map(([a, b], i) => {
-          const A = byId.get(a)!, B = byId.get(b)!, d = edgePath(A, B), on = a === focus || b === focus, color = LANES[A.lane].color
+          const A = byId.get(a)!, B = byId.get(b)!, d = edgePath(A, B), color = LANES[A.lane].color
+          const inTour = tour && (litEdges.has(a + '>' + b) || litEdges.has(b + '>' + a))
+          const now = tour && ((cur.a === a && cur.b === b) || (cur.a === b && cur.b === a))
+          const on = tour ? inTour : a === focus || b === focus
+          const op = tour ? (inTour ? 1 : 0.1) : (hover || sel ? (on ? 1 : 0.12) : 0.7)
+          const sd = 2.6 + (i % 4) * 0.5
           return (
-            <g key={a + b} opacity={hover || sel ? (on ? 1 : 0.12) : 0.7} style={{ transition: 'opacity .25s' }}>
-              <path d={d} fill="none" stroke={color} strokeWidth={on ? 2.4 : 1.4} className="flow-dash" />
-              <circle r={on ? 4 : 3} fill={color} className="flow-dot"><animateMotion dur={`${2.6 + (i % 4) * 0.5}s`} begin={`${-(i % 5)}s`} repeatCount="indefinite" path={d} /></circle>
+            <g key={a + b} opacity={op} style={{ transition: 'opacity .5s' }}>
+              <path d={d} fill="none" stroke={color} strokeOpacity={0.18} strokeWidth={on ? 5 : 3} />
+              <path d={d} fill="none" stroke={color} strokeWidth={on ? 2.4 : 1.4} markerEnd={`url(#arr-${A.lane})`} className="flow-dash" />
+              {now && <path d={d} fill="none" stroke={scn.color} strokeWidth={5} strokeOpacity={0.55} filter="url(#glow2)" />}
+              <circle r={on ? 4 : 3} fill={color} className="flow-dot"><animateMotion dur={`${sd}s`} begin={`${-(i % 5)}s`} repeatCount="indefinite" path={d} /></circle>
+              {now && [0, 1, 2, 3].map((k) => (
+                <circle key={hop + '-' + sc + '-' + k} r={7 - k * 1.5} fill={scn.color} fillOpacity={1 - k * 0.24} filter={k === 0 ? 'url(#glow)' : undefined}>
+                  <animateMotion dur="1.7s" begin={`${k * 0.07}s`} repeatCount="indefinite" path={d} keyPoints={A.id === cur.a ? '0;1' : '1;0'} keyTimes="0;1" calcMode="linear" />
+                </circle>
+              ))}
             </g>
           )
         })}
 
         {NODES.map((n) => {
-          const b = box(n), c = LANES[n.lane].color, active = n.id === sel, dim = !linked.has(n.id)
+          const b = box(n), c = LANES[n.lane].color
+          const active = tour ? (n.id === cur.a || n.id === cur.b) : n.id === sel
+          const dim = tour ? !lit.has(n.id) : !linked.has(n.id)
           const Icon = n.icon
           return (
-            <g key={n.id} role="button" tabIndex={0} aria-label={`${n.title}: ${n.sub}`} aria-pressed={active} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(n.id)} onBlur={() => setHover(null)}
-              onClick={() => setSel(n.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(n.id) } }}
-              className="cursor-pointer outline-none" opacity={dim ? 0.4 : 1} style={{ transition: 'opacity .25s' }} filter={active || n.id === hover ? 'url(#glow)' : undefined}>
-              <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={12} fill="var(--color-card)" stroke={c} strokeWidth={active ? 2.2 : 1.2} strokeOpacity={active ? 1 : 0.6} />
+            <g key={n.id} role="button" tabIndex={0} aria-label={`${n.title}: ${n.sub}`} aria-pressed={n.id === sel} onMouseEnter={() => setHover(n.id)} onMouseLeave={() => setHover(null)} onFocus={() => setHover(n.id)} onBlur={() => setHover(null)}
+              onClick={() => { setSel(n.id); setPlaying(false) }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSel(n.id); setPlaying(false) } }}
+              className="cursor-pointer outline-none" opacity={dim ? 0.35 : 1} style={{ transition: 'opacity .5s' }} filter={active || n.id === hover ? 'url(#glow)' : undefined}>
+              {active && (
+                <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={12} fill="none" stroke={tour ? scn.color : c} strokeWidth={2}>
+                  <animate attributeName="stroke-opacity" values="0.9;0" dur="1.6s" repeatCount="indefinite" />
+                  <animate attributeName="stroke-width" values="2;12" dur="1.6s" repeatCount="indefinite" />
+                </rect>
+              )}
+              <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={12} fill="var(--color-card)" stroke={tour && active ? scn.color : c} strokeWidth={active ? 2.2 : 1.2} strokeOpacity={active ? 1 : 0.6} />
+              <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={12} fill={c} fillOpacity={active ? 0.14 : 0.05} />
               <rect x={b.x} y={b.y + 10} width={4} height={b.h - 20} rx={2} fill={c} />
               <circle cx={b.x + 30} cy={b.y + b.h / 2} r={16} fill={c} fillOpacity={0.15} />
               <Icon x={b.x + 20} y={b.y + b.h / 2 - 10} width={20} height={20} stroke={c} strokeWidth={2} />
               <text x={b.x + 54} y={b.y + 23} fontSize="13" fontWeight="600" fill="var(--color-foreground)">{n.title}</text>
               <text x={b.x + 54} y={b.y + 40} fontSize="10.5" fill="var(--color-muted-foreground)">{n.sub}</text>
+              <circle cx={b.x + b.w - 10} cy={b.y + 10} r={3} fill={c}><animate attributeName="opacity" values="1;0.25;1" dur={`${2.2 + (n.row % 3) * 0.6}s`} repeatCount="indefinite" /></circle>
             </g>
           )
         })}
-        <text x={500} y={592} textAnchor="middle" fontSize="11" fill="var(--color-muted-foreground)">Hover to trace the connections · click a block for details</text>
+        <text x={500} y={594} textAnchor="middle" fontSize="11" fill="var(--color-muted-foreground)">{tour ? 'Guided tour · hover or click any block to take over' : 'Hover to trace the connections · click a block for details · or play a tour'}</text>
       </svg>
 
-      <div className="mt-3 grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto]" style={{ borderColor: LANES[node.lane].color + '80', background: LANES[node.lane].color + '12' }} aria-live="polite">
-        <div>
-          <h3 className="flex items-center gap-2 text-lg font-semibold"><node.icon className="size-5" style={{ color: LANES[node.lane].color }} />{node.title}<span className="text-sm font-normal text-muted-foreground">{node.sub}</span></h3>
-          <p className="mt-1 text-sm">{node.desc}</p>
-          {!!tellsTo.length && <p className="mt-2 text-xs text-muted-foreground">Connected to: {tellsTo.join(' · ')}</p>}
+      {tour ? (
+        <div className="mt-3 grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto]" style={{ borderColor: scn.color + '80', background: scn.color + '12' }} aria-live="polite">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: scn.color }}>{scn.label} · step {hop + 1} of {scn.hops.length}</p>
+            <h3 className="mt-1 flex flex-wrap items-center gap-2 text-lg font-semibold">{byId.get(cur.a)!.title}<span style={{ color: scn.color }}>→</span>{byId.get(cur.b)!.title}</h3>
+            <p className="mt-1 text-sm">{cur.text}</p>
+            <div className="mt-3 flex gap-1.5" aria-hidden="true">{scn.hops.map((_, i) => <span key={i} className="h-1.5 flex-1 rounded-full transition-colors" style={{ background: i <= hop ? scn.color : 'var(--color-border)' }} />)}</div>
+          </div>
+          <p className="self-start rounded-md bg-background/60 px-2 py-1 text-xs" style={{ color: scn.color }}>{byId.get(cur.b)!.where}</p>
         </div>
-        <p className={cn('self-start rounded-md bg-background/60 px-2 py-1 text-xs')} style={{ color: LANES[node.lane].color }}>{node.where}</p>
-      </div>
+      ) : (
+        <div className="mt-3 grid gap-3 rounded-xl border p-4 sm:grid-cols-[1fr_auto]" style={{ borderColor: LANES[node.lane].color + '80', background: LANES[node.lane].color + '12' }} aria-live="polite">
+          <div>
+            <h3 className="flex items-center gap-2 text-lg font-semibold"><node.icon className="size-5" style={{ color: LANES[node.lane].color }} />{node.title}<span className="text-sm font-normal text-muted-foreground">{node.sub}</span></h3>
+            <p className="mt-1 text-sm">{node.desc}</p>
+            {!!tellsTo.length && <p className="mt-2 text-xs text-muted-foreground">Connected to: {tellsTo.join(' · ')}</p>}
+          </div>
+          <p className={cn('self-start rounded-md bg-background/60 px-2 py-1 text-xs')} style={{ color: LANES[node.lane].color }}>{node.where}</p>
+        </div>
+      )}
     </div>
   )
 }
