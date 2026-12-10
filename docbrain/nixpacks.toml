@@ -1,6 +1,8 @@
 # Nixpacks build for Dokploy. Set the service's "Build Path" (base directory) to /docbrain.
 # One process serves the API and the built web app on port 8000.
 [phases.setup]
+# Nixpacks' default package set is too old for Node 22 (needed by Vite 8), so pin a recent nixpkgs (the nixos-25.05 branch).
+nixpkgsArchive = "ac62194c3917d5f474c1a844b6fd6da2db95077d"
 nixPkgs = ["python312", "nodejs_22", "ffmpeg"]
 nixLibs = ["stdenv.cc.cc.lib", "zlib"]   # native libraries needed by av / ctranslate2 (speech to text)
 
