@@ -3,6 +3,8 @@ import { isValidElement, lazy, Suspense, useEffect, useId, useState, type ReactN
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { downloadExport, saveBlob } from '@/api'
+import { ALL_FORMATS } from '@/lib/exportIntent'
+import { cn } from '@/lib/utils'
 import type { ChartSpec } from '@/components/Visuals'
 
 const parseJson = <T,>(src: string): T | null => { try { return JSON.parse(src) as T } catch { return null } }
@@ -91,18 +93,21 @@ export function Rich({ children }: { children: string }) {
   return <Markdown remarkPlugins={[remarkGfm]} components={components}>{children}</Markdown>
 }
 
-/** Download card for an answer, shown only when the question asked for a file. */
+/** Download card for an answer: the requested (or default Excel/CSV) formats first; "Need another format?" reveals the rest. */
 export function ExportBar({ content, formats }: { content: string; formats: string[] }) {
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  const [more, setMore] = useState(false)
+  const rest = ALL_FORMATS.filter((f) => !formats.includes(f))
   const go = async (fmt: string) => { setBusy(fmt); setErr(''); try { await downloadExport(fmt, content, 'docbrain-' + fmt) } catch (e) { setErr((e as Error).message) } finally { setBusy('') } }
+  const pill = 'rounded-full border px-3 py-1 font-medium uppercase disabled:opacity-50'
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs">
       <FileDown className="size-4 text-accent" />
-      <span className="text-foreground">Your file is ready. Download as</span>
-      {formats.map((f) => (
-        <button key={f} disabled={!!busy} onClick={() => go(f)} className="rounded-full border border-border bg-card px-3 py-1 font-medium uppercase hover:border-primary disabled:opacity-50">{busy === f ? '…' : f}</button>
-      ))}
+      <span className="text-foreground">Ready to download as</span>
+      {formats.map((f) => <button key={f} disabled={!!busy} onClick={() => go(f)} className={cn(pill, 'border-primary/60 bg-card hover:border-primary')}>{busy === f ? '…' : f}</button>)}
+      {!more && !!rest.length && <button type="button" onClick={() => setMore(true)} className="rounded-full px-2 py-1 text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">Need another format?</button>}
+      {more && rest.map((f) => <button key={f} disabled={!!busy} onClick={() => go(f)} className={cn(pill, 'border-border bg-card hover:border-primary')}>{busy === f ? '…' : f}</button>)}
       {err && <span role="alert" className="text-red-400">{err}</span>}
     </div>
   )

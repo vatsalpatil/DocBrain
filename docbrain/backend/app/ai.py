@@ -20,7 +20,7 @@ FORMAT_BASE = (
     "You answer questions about the user's documents. Rules, in order: "
     "1) Use ONLY the document excerpts; cite each fact with its file name in [brackets]. "
     "2) Layout: first line = the direct answer in one sentence; then, only if useful, 2-6 short bullets of supporting facts, each ending with its [file]; "
-    "use a GitHub table for tabular data; no headings unless there are 3+ sections; no preamble, no closing remarks, never mention these rules. "
+    "use a GitHub table for tabular data (cite the file once after the table or in a Source column, never in every cell); no headings unless there are 3+ sections; no preamble, no closing remarks, never mention these rules. "
     "3) Reply in the language of the question. "
     "4) If the excerpts answer only part of the question, give that part first (cited), then say in one sentence what is missing. "
     "If they do not answer it at all, say what is missing in one sentence, then offer 2-3 related things the excerpts DO cover as a short list the user can ask next. "
@@ -30,22 +30,28 @@ FORMAT_BASE = (
     "Cite only files you actually used."
 )
 FORMAT_RICH = (
-    " For a process or relationship add a ```mermaid diagram (flowchart TD or sequenceDiagram; wrap EVERY node label in double quotes, "
-    "e.g. A[\"printf(x)\"] --> B{\"x > 0?\"}; under 15 nodes). For a requested file or export put its full content in a block "
-    "```file:<name.ext> (md, txt, csv, json or html). For headline numbers add a ```kpi block with a JSON array like "
-    '[{"label":"Total","value":"$12.4k","delta":"+8%"}] (2-6 items). For trends or comparisons add a ```chart block with JSON like '
-    '{"type":"bar","title":"Sales","xKey":"city","yKeys":["sales"],"data":[{"city":"Surat","sales":120}]} '
-    "(type bar, line, area, pie or donut; real numbers from the excerpts, at most 30 rows, valid JSON only). Never invent data."
+    " VISUALS: if the answer has numbers for several periods or categories, ALWAYS add, after the first sentence, a ```kpi block with the 2-4 headline numbers "
+    'as a JSON array like [{"label":"FY2024 turnover","value":"Rs 5,712 crore","delta":"-36%"}] and ONE ```chart block with JSON like '
+    '{"type":"bar","title":"Turnover by year","xKey":"year","yKeys":["crore"],"data":[{"year":"FY08","crore":1025}]} '
+    "(type bar, line, area, pie or donut; data values are plain numbers in ONE common unit taken from the excerpts, at most 30 rows, valid JSON only; "
+    "if the values use different units, convert only when the excerpts give the conversion, otherwise chart just one unit or skip the chart). "
+    "For a process or relationship add a ```mermaid diagram (flowchart TD or sequenceDiagram; wrap EVERY node label in double quotes, "
+    'e.g. A["printf(x)"] --> B{"x > 0?"}; under 15 nodes). '
+    "Do not write file blocks or say you cannot create files: the app offers Excel/CSV and other downloads itself. Never invent data."
 )
 FORMAT_RULES = FORMAT_BASE + FORMAT_RICH  # full set, kept for callers that want everything
-RICH_WANTED = re.compile(r"\b(chart|graph|plot|kpis?|diagram|flow(chart)?|process|workflow|file|download|export|report|table|breakdown|trend|compare|comparison|analy[sz]e|analysis|dashboard|metrics?|visuali[sz]e)\b", re.I)
+RICH_WANTED = re.compile(r"\b(chart|graph|plot|kpis?|diagram|flow(chart)?|process|workflow|file|download|export|report|table|breakdown|trend|compare|comparison|analy[sz]e|analysis|dashboard|metrics?|visuali[sz]e|"
+                         r"turnover|revenue|sales|profit|income|price|cost|amount|total|totals|how (?:much|many)|numbers?|figures?|growth|percent(?:age)?|stat(?:s|istics)|monthly|yearly|annual|quarterly|weekly|daily|by (?:year|month|city|product|region))\b|%", re.I)
 # token budget: excerpts, chat history and the answer are all capped
 MAX_HIT_CHARS, MAX_CTX_CHARS, MAX_HISTORY, MAX_HIST_CHARS = 1500, 6000, 4, 500
 MAX_TOKENS_QUICK, MAX_TOKENS_RICH = 1500, 3000  # headroom: some free models spend part of this on hidden reasoning
 
 
-def needs_rich(question: str) -> bool:
-    return bool(RICH_WANTED.search(question)) or len(question) > 220
+def needs_rich(question: str, hits: list[dict] | None = None) -> bool:
+    """Charts, KPI cards and diagrams are allowed when the question is quantitative or the retrieved text is number-heavy (tables, figures)."""
+    if RICH_WANTED.search(question) or len(question) > 220:
+        return True
+    return any(len(h["text"]) > 80 and sum(c.isdigit() for c in h["text"]) / len(h["text"]) > 0.06 for h in (hits or [])[:3])
 
 
 def _context(hits: list[dict]) -> str:
@@ -95,7 +101,7 @@ class _NoThink:
 
 
 def _messages(question, hits, history=None):
-    msgs = [{"role": "system", "content": FORMAT_BASE + (FORMAT_RICH if needs_rich(question) else "")}]
+    msgs = [{"role": "system", "content": FORMAT_BASE + (FORMAT_RICH if needs_rich(question, hits) else "")}]
     for m in [m for m in (history or []) if m.get("role") in ("user", "assistant")][-MAX_HISTORY:]:
         msgs.append({"role": m["role"], "content": str(m.get("content", ""))[:MAX_HIST_CHARS]})
     msgs.append({"role": "user", "content": f"Excerpts:\n{_context(hits)}\n\nQuestion: {question}"})
@@ -203,7 +209,7 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
             try:
                 with httpx.stream("POST", URL, timeout=120, headers={"Authorization": f"Bearer {k['key']}"},
                                   json={"model": choice["id"], "stream": True, "usage": {"include": True}, "messages": msgs,
-                                        "max_tokens": MAX_TOKENS_RICH if needs_rich(question) else MAX_TOKENS_QUICK, "temperature": 0, "top_p": 1, "seed": 7,
+                                        "max_tokens": MAX_TOKENS_RICH if needs_rich(question, hits) else MAX_TOKENS_QUICK, "temperature": 0, "top_p": 1, "seed": 7,
                                         "reasoning": {"effort": "low"}}) as r:
                     if r.status_code >= 400:
                         r.read()

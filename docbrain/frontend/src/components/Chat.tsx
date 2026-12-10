@@ -1,4 +1,4 @@
-import { wantedFormats } from '@/lib/exportIntent'
+import { DEFAULT_FORMATS, isDownloadOnly, wantedFormats } from '@/lib/exportIntent'
 import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
 import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User, X } from 'lucide-react'
@@ -75,6 +75,12 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       catch (err) { patchLast((m) => ({ ...m, text: `Could not do that: ${(err as Error).message}`, error: true })) }
       return
     }
+    const prev = [...msgsRef.current].reverse().find((m) => m.role === 'assistant' && m.text && !m.error)
+    if (prev && isDownloadOnly(question) && (wantedFormats(question) || /\b(?:download|export)\b/i.test(question))) { // just a download request: reuse the last answer, no AI call
+      setQ(''); dirty.current = true
+      setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: 'Here is the last answer as a file. Pick a format, or tap "Need another format?" for more.', exportOf: prev.text, exportFormats: wantedFormats(question) ?? DEFAULT_FORMATS }])
+      return
+    }
     const history = msgsRef.current.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
     setQ(''); setBusy(true); dirty.current = true
     setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
@@ -143,7 +149,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
                     {m.model && <span className="text-muted-foreground" title={m.reason ?? ''}>· {m.model}{m.reason ? ` (${m.reason})` : ''}{m.skipped ? ` · tried ${m.skipped} other model${m.skipped > 1 ? 's' : ''} first` : ''}{m.images ? ` · ${m.images} image${m.images > 1 ? 's' : ''} sent` : ''}{m.key ? ` · key: ${m.key}` : ''}{m.tokens ? ` · ${m.tokens.toLocaleString()} tokens` : ''}{m.switched ? ` · switched keys ${m.switched}×` : ''}</span>}
                   </div>
                 )}
-                {!!m.text && !m.error && !(busy && last) && (() => { const f = wantedFormats(msgs[i - 1]?.text ?? ''); return f ? <ExportBar content={m.text} formats={f} /> : null })()}
+                {!!m.text && !m.error && !(busy && last) && (() => { if (m.exportOf) return <ExportBar content={m.exportOf} formats={m.exportFormats ?? DEFAULT_FORMATS} />; const f = wantedFormats(msgs[i - 1]?.text ?? ''); return f ? <ExportBar content={m.text} formats={f} /> : null })()}
                 {!!m.text && !(busy && last) && (
                   <div className="flex flex-wrap items-center gap-3">
                     <CopyButton text={m.text} label="Copy answer" />
