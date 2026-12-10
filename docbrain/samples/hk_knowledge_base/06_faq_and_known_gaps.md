@@ -1,0 +1,48 @@
+# FAQ and Known Gaps
+
+**Q: What is Hari Krishna Exports?**
+A: An Indian diamond manufacturing and exporting company based in Surat, Gujarat, with headquarters in Mumbai.
+
+**Q: When was Hari Krishna Exports founded and by whom?**
+A: In 1992 in Surat by Savji Dholakia with his brothers Himmat, Tulsi and Ghanshyam Dholakia.
+
+**Q: Who is the chairman?**
+A: Savji Dholakia, who received the Padma Shri in 2022.
+
+**Q: Where is the headquarters?**
+A: Mumbai (Bandra Kurla Complex). Manufacturing units are in Surat.
+
+**Q: What is KISNA?**
+A: HK's diamond jewellery brand, launched in 2005, described as India's largest with over 6,250 outlets.
+
+**Q: How many countries does HK export to?**
+A: Sources differ: 79 countries (Wikipedia) or over 107 countries (a company press release).
+
+**Q: How many employees does HK have?**
+A: Reported figures vary, about 6,000-6,500 in some reports and 9,000 in another; treat as approximate.
+
+**Q: What are HK's famous Diwali gifts?**
+A: In 2014 it was reported to gift 491 cars, 525 pieces of jewellery and 200 apartments; in 2018 three 25-year employees got Mercedes GLS SUVs.
+
+**Q: What is the Dholakia Foundation?**
+A: HK's philanthropic arm; it won the TERI Water Sustainability Award 2022-23.
+
+**Q: What awards has HK won recently?**
+A: JWA Hong Kong 2025 Environmental Stewardship, IGJA 2024 Most Socially Responsible Company, D&B ESG Leadership Award 2023.
+
+**Q: Does HK use conflict-free diamonds?**
+A: The company states a commitment to conflict-free, responsibly sourced diamonds.
+
+**Q: What controversies are reported?**
+A: A disputed claim about how the gifts are funded and a 2017 allegation of about Rs 16.66 crore EPF evasion; both are press reports, not confirmed here.
+
+# Known Gaps (what this knowledge base does NOT contain)
+
+If a question is about any of these, the correct answer is that the documents do not say.
+- Audited financials, current turnover and profit (older reports mention Rs 5,000-6,000 crore turnover only).
+- Current exact employee count.
+- Lab-grown diamond business details and certifications beyond conflict-free sourcing.
+- Names and titles of executives other than the founding brothers.
+- Internal HR policies, salaries, hiring process, contact details and internal documents.
+- Prices, product catalogue and store list.
+- Where figures conflict, both are stated: exports to 79 vs 107+ countries; staff 6,000-6,500 vs 9,000; 491 cars vs 424 cars.

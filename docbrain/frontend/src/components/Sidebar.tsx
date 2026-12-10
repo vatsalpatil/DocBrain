@@ -120,7 +120,7 @@ export function Sidebar({ docs, folders, selected, folder, onSelect, onView, onF
   const looseFiles = docs.filter((d) => d.folder_id == null)
 
   return (
-    <aside className="glass flex w-72 shrink-0 flex-col gap-3 border-r border-border p-4">
+    <aside className="glass flex h-full w-72 max-w-[85vw] shrink-0 flex-col gap-3 border-r border-border p-4">
       <h1 className="text-lg font-semibold"><span className="gradient-text">DocBrain</span></h1>
       <div onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); handle(e.dataTransfer.files) }}
         className="flex flex-col items-center gap-2 rounded-lg border-2 border-dashed border-border p-3 text-center text-xs text-muted-foreground">

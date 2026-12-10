@@ -1,0 +1,271 @@
+"""Builds the 'Hari Krishna Exports' company knowledge base (public information only) and uploads it to a running DocBrain.
+
+    python samples/make_hk_kb.py            # write files to samples/hk_knowledge_base/
+    python samples/make_hk_kb.py --upload   # ...and upload them into a 'Hari Krishna Exports' folder in the app
+Facts come from public sources listed in 07_sources.md. Where sources disagree the files say so; nothing is invented.
+"""
+import csv, json, os, sys
+
+import docx, openpyxl
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "hk_knowledge_base")
+FOLDER = "Hari Krishna Exports"
+
+PROFILE = """# Hari Krishna Exports (HK) - Company Profile
+
+**Hari Krishna Exports Private Limited** (also written *Harikrishna Exports*, brand name **HK**) is an Indian diamond manufacturing
+and exporting company. It cuts and polishes diamonds in Surat, Gujarat, and exports polished diamonds around the world.
+
+## At a glance
+| Item | Detail |
+|---|---|
+| Legal name | Hari Krishna Exports Private Limited |
+| Short name | HK |
+| Founded | 1992, in Surat, Gujarat, India |
+| Founders | Savji Dholakia with his brothers Himmat, Tulsi and Ghanshyam Dholakia |
+| Chairman | Savji Dholakia (Padma Shri, 2022) |
+| Business | Diamond manufacturing (cutting and polishing) and export; own jewellery brand KISNA |
+| Headquarters | Mumbai (Bandra Kurla Complex) |
+| Manufacturing | Surat, Gujarat |
+| Jewellery brand | KISNA, launched 2005 |
+| Export reach | 79 countries per Wikipedia; a company press release says "over 107 countries" (sources differ) |
+| Other presence | One report mentions Belgium, Hong Kong and England besides India |
+| Website | hk.co |
+
+## What the company does
+1. **Diamond manufacturing:** rough diamonds are cut and polished into finished stones in Surat.
+2. **Export:** polished diamonds are sold to customers in dozens of countries.
+3. **Jewellery retail brand:** KISNA sells diamond jewellery through a large network of retail outlets across India.
+4. **Social responsibility:** CSR through the Dholakia Foundation and company programmes (see 05_csr_sustainability_awards.md).
+
+## Why it is well known
+- It is among India's largest diamond manufacturers and exporters.
+- It became widely reported for lavish Diwali gifts to employees (cars, flats and jewellery), see 04_employees_and_culture.md.
+- Its jewellery brand KISNA is described as India's largest diamond jewellery brand by number of outlets.
+"""
+
+HISTORY = """# Hari Krishna Exports - History and Timeline
+
+## Origins
+Savji Dholakia was born in a farming family in **Dudhala, Amreli district, Gujarat**. He studied only up to the 4th standard and left
+school at about age 13. He entered the diamond trade through his paternal uncle's diamond business in **Surat**; his brothers Himmat and
+Tulsi joined later.
+
+## Timeline
+| Year | Event |
+|---|---|
+| 1992 | Savji Dholakia and brothers Himmat, Tulsi and Ghanshyam found Hari Krishna Exports Private Limited in Surat |
+| 2005 | The company launches its jewellery brand **KISNA** |
+| 2014 | Widely reported Diwali gifts to staff: 491 cars, 525 pieces of diamond jewellery and 200 apartments (about Rs 50 crore, as reported) |
+| 2017 | A Times of India report alleges Employees' Provident Fund evasion of about Rs 16.66 crore (as noted on Wikipedia) |
+| 2018 | Three employees completing 25 years are gifted Mercedes-Benz GLS SUVs, each reported at about Rs 1 crore |
+| 2022 | Savji Dholakia receives the Padma Shri; the Dholakia Foundation wins TERI's Water Sustainability Award (2022-23) |
+| 2023 | Dun & Bradstreet presents HK with an ESG Leadership Award |
+| 2024 | Named "Most Socially Responsible Company (CSR)" at IGJA 2024; Jewellery World Awards jury special recognition for environmental stewardship |
+| 2025 | Wins the Jewellery World Awards (JWA) Hong Kong 2025 Environmental Stewardship award |
+
+Note: some sources give different numbers for the same event (see 06_faq_and_known_gaps.md).
+"""
+
+LEADERS = """# Leadership and Founders
+
+## Savji Dholakia - Founder and Chairman
+- Born in a farming family in Dudhala, Amreli district, Gujarat.
+- Left school after 4th standard at about 13 and joined his uncle's diamond business in Surat.
+- Co-founded Hari Krishna Exports in 1992 with his brothers.
+- Received the **Padma Shri in 2022**.
+- Publicly known for rewarding long-serving employees with cars, flats and jewellery, and for philanthropy.
+
+## The founding brothers
+| Name | Role |
+|---|---|
+| Savji Dholakia | Founder and Chairman |
+| Himmat Dholakia | Co-founder |
+| Tulsi Dholakia | Co-founder |
+| Ghanshyam Dholakia | Co-founder and Managing Director (as described in a 2008 interview) |
+
+The company website has a page on the group's leaders (hk.co/hari-krishna-group-leaders). Titles of other executives are not
+recorded in this knowledge base.
+"""
+
+PRODUCTS = """# Products, Brands and Markets
+
+## Diamonds (core business)
+- Cut and polished diamonds manufactured in Surat, Gujarat.
+- Exported worldwide. Reported reach: 79 countries (Wikipedia) or over 107 countries (company press release).
+- The company states a commitment to **conflict-free, responsibly sourced** diamonds.
+
+## KISNA (jewellery brand)
+- Launched in **2005** by Hari Krishna Exports.
+- Described as **India's largest diamond jewellery brand** by distribution.
+- Reported network: **over 6,250 outlets** across India.
+- Sold through retail partners; KISNA also runs CSR activities such as the Kisna Diamond Marathon.
+
+## Locations
+| Place | Role |
+|---|---|
+| Surat, Gujarat | Manufacturing units and the original base |
+| Mumbai (BKC) | Headquarters |
+| Belgium, Hong Kong, England | Presence mentioned in one report (not independently confirmed here) |
+
+Lab-grown diamond production is not covered by the sources used for this knowledge base.
+"""
+
+PEOPLE = """# Employees and Culture
+
+## Scale
+Reported headcount differs by source and year: about **6,000-6,500** in some reports, and **9,000** in another version of the 2014
+coverage. Treat the figure as approximate.
+
+## Diwali bonuses and loyalty gifts
+Hari Krishna became internationally known for gifting employees.
+- **2014:** reported 491 cars, 525 pieces of diamond jewellery and 200 apartments, about Rs 50 crore in total. Other reports cite
+  slightly different counts (for example 424 cars and 207 flats in one article).
+- **2018:** three employees who completed 25 years received **Mercedes-Benz GLS SUVs**, each worth about Rs 1 crore.
+- Gifts were described as rewards for performance and loyalty.
+
+## Criticism and disputes (reported)
+- A news portal (Mera News) disputed the gifts, saying employees are paid on a cost-to-company basis and that the gifts may be
+  funded from amounts deducted from salary under the bonus heading, per Wikipedia.
+- A January 2017 Times of India report alleged EPF evasion of about **Rs 16.66 crore**.
+These are allegations as reported by the press; this knowledge base does not confirm or deny them.
+
+## Culture themes
+Founder-led, long-tenure rewards, philanthropy and a focus on sustainability and community work.
+
+Internal HR policies of the company are **not** part of this public knowledge base.
+"""
+
+CSR = """# CSR, Sustainability and Awards
+
+## CSR and sustainability
+- **Dholakia Foundation** is the philanthropic arm; it won the **TERI Water Sustainability Award 2022-23** in the category
+  "Protect and Restore Community Water Resources".
+- **Kisna Diamond Marathon:** a charity run whose proceeds support the **Swachh Bharat Abhiyan**.
+- Responsible sourcing of **conflict-free** diamonds.
+- Tree plantation and water-body rejuvenation programmes.
+
+## Awards
+| Year | Award | Body |
+|---|---|---|
+| 2025 | Environmental Stewardship award | Jewellery World Awards (JWA), Hong Kong |
+| 2024 | Jury's Special Recognition for Environmental Stewardship | Jewellery World Awards |
+| 2024 | Most Socially Responsible Company (CSR) | IGJA 2024 |
+| 2023 | ESG Leadership Award | Dun & Bradstreet |
+| 2022-23 | Water Sustainability Award (Dholakia Foundation) | TERI |
+| Ongoing | 23rd honour from GJEPC; reported 22 consecutive awards over 18 years | GJEPC |
+| 2022 | Padma Shri to chairman Savji Dholakia | Government of India |
+"""
+
+SOURCES = """# Sources
+
+This knowledge base uses public information only.
+- Wikipedia: Hari Krishna Exports - https://en.wikipedia.org/wiki/Hari_Krishna_Exports
+- Wikipedia: Savji Dholakia - https://en.wikipedia.org/wiki/Savji_Dholakia
+- Rapaport: Commerce and Conscience, The Hari Krishna Story - https://rapaport.com/magazine-article/commerce-and-conscience-the-hari-krishna-story/
+- HK blog: HK's journey of excellence - https://www.hk.co/blog/?p=1583
+- HK leaders page - https://hk.co/hari-krishna-group-leaders
+- HK sustainability - https://hk.co/sustainability
+- HK news: IGJA 2024 CSR award - https://www.hk.co/blog/news/hari-krishna-exports-csr-award-igja-2024/
+- HK news: JWA Hong Kong 2025 - https://www.hk.co/blog/news/hari-krishna-exports-award-jwa-hong-kong-2025/
+- Business Today (2018 Mercedes gift) - https://businesstoday.in/latest/corporate/story/surat-diamond-trader-savji-dholakia-gifts-mercedes-to-employees-109989-2018-09-28
+- Fortune (2016 Diwali gifts) - https://fortune.com/2016/10/28/india-boss-diwali-houses-jewelry-cars
+- YourStory interview with Ghanshyam Dholakia - https://yourstory.com/2008/10/ghanshyam-dholakia-founder-and-md-harikrishna-exports
+- GJEPC Solitaire: Commitment towards society's welfare - https://gjepc.org/solitaire/commitment-towards-societys-welfare/
+
+Information was gathered in December 2026 and may be out of date. Verify with the company before relying on it.
+"""
+
+FAQ = [
+    ("What is Hari Krishna Exports?", "An Indian diamond manufacturing and exporting company based in Surat, Gujarat, with headquarters in Mumbai."),
+    ("When was Hari Krishna Exports founded and by whom?", "In 1992 in Surat by Savji Dholakia with his brothers Himmat, Tulsi and Ghanshyam Dholakia."),
+    ("Who is the chairman?", "Savji Dholakia, who received the Padma Shri in 2022."),
+    ("Where is the headquarters?", "Mumbai (Bandra Kurla Complex). Manufacturing units are in Surat."),
+    ("What is KISNA?", "HK's diamond jewellery brand, launched in 2005, described as India's largest with over 6,250 outlets."),
+    ("How many countries does HK export to?", "Sources differ: 79 countries (Wikipedia) or over 107 countries (a company press release)."),
+    ("How many employees does HK have?", "Reported figures vary, about 6,000-6,500 in some reports and 9,000 in another; treat as approximate."),
+    ("What are HK's famous Diwali gifts?", "In 2014 it was reported to gift 491 cars, 525 pieces of jewellery and 200 apartments; in 2018 three 25-year employees got Mercedes GLS SUVs."),
+    ("What is the Dholakia Foundation?", "HK's philanthropic arm; it won the TERI Water Sustainability Award 2022-23."),
+    ("What awards has HK won recently?", "JWA Hong Kong 2025 Environmental Stewardship, IGJA 2024 Most Socially Responsible Company, D&B ESG Leadership Award 2023."),
+    ("Does HK use conflict-free diamonds?", "The company states a commitment to conflict-free, responsibly sourced diamonds."),
+    ("What controversies are reported?", "A disputed claim about how the gifts are funded and a 2017 allegation of about Rs 16.66 crore EPF evasion; both are press reports, not confirmed here."),
+]
+
+GAPS = """# Known Gaps (what this knowledge base does NOT contain)
+
+If a question is about any of these, the correct answer is that the documents do not say.
+- Audited financials, current turnover and profit (older reports mention Rs 5,000-6,000 crore turnover only).
+- Current exact employee count.
+- Lab-grown diamond business details and certifications beyond conflict-free sourcing.
+- Names and titles of executives other than the founding brothers.
+- Internal HR policies, salaries, hiring process, contact details and internal documents.
+- Prices, product catalogue and store list.
+- Where figures conflict, both are stated: exports to 79 vs 107+ countries; staff 6,000-6,500 vs 9,000; 491 cars vs 424 cars.
+"""
+
+
+def build():
+    os.makedirs(ROOT, exist_ok=True)
+    w = lambda n, t: open(os.path.join(ROOT, n), "w", encoding="utf-8").write(t)
+    w("01_company_profile.md", PROFILE)
+    w("02_history_timeline.md", HISTORY)
+    w("03_leadership.md", LEADERS)
+    w("03b_products_brands_markets.md", PRODUCTS)
+    w("04_employees_and_culture.md", PEOPLE)
+    w("05_csr_sustainability_awards.md", CSR)
+    w("07_sources.md", SOURCES)
+    faq_md = "# FAQ and Known Gaps\n\n" + "\n\n".join(f"**Q: {q}**\nA: {a}" for q, a in FAQ) + "\n\n" + GAPS
+    w("06_faq_and_known_gaps.md", faq_md)
+    json.dump({"company": "Hari Krishna Exports Private Limited", "short_name": "HK", "founded": 1992, "founded_in": "Surat, Gujarat, India",
+               "founders": ["Savji Dholakia", "Himmat Dholakia", "Tulsi Dholakia", "Ghanshyam Dholakia"], "chairman": "Savji Dholakia",
+               "headquarters": "Mumbai (BKC)", "manufacturing": "Surat", "brand": {"name": "KISNA", "launched": 2005, "outlets": "6,250+"},
+               "export_countries": {"wikipedia": 79, "press_release": "107+"}, "website": "hk.co"},
+              open(os.path.join(ROOT, "company_facts.json"), "w", encoding="utf-8"), indent=2)
+    with open(os.path.join(ROOT, "timeline.csv"), "w", newline="", encoding="utf-8") as f:
+        c = csv.writer(f); c.writerow(["year", "event"])
+        for r in [(1992, "Founded in Surat by Savji, Himmat, Tulsi and Ghanshyam Dholakia"), (2005, "KISNA jewellery brand launched"),
+                  (2014, "Diwali gifts reported: 491 cars, 525 jewellery pieces, 200 flats"), (2017, "EPF evasion allegation reported (Rs 16.66 crore)"),
+                  (2018, "Mercedes GLS gifted to three 25-year employees"), (2022, "Padma Shri to Savji Dholakia; TERI water award to Dholakia Foundation"),
+                  (2023, "Dun & Bradstreet ESG Leadership Award"), (2024, "IGJA Most Socially Responsible Company; JWA jury recognition"),
+                  (2025, "JWA Hong Kong Environmental Stewardship award")]:
+            c.writerow(r)
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "Awards"; ws.append(["Year", "Award", "Body"])
+    for r in [(2025, "Environmental Stewardship", "Jewellery World Awards, Hong Kong"), (2024, "Jury's Special Recognition, Environmental Stewardship", "Jewellery World Awards"),
+              (2024, "Most Socially Responsible Company (CSR)", "IGJA"), (2023, "ESG Leadership Award", "Dun & Bradstreet"),
+              ("2022-23", "Water Sustainability Award (Dholakia Foundation)", "TERI"), (2022, "Padma Shri (Savji Dholakia)", "Government of India")]:
+        ws.append(r)
+    m = wb.create_sheet("Key figures"); m.append(["Metric", "Value", "Note"])
+    for r in [("Founded", 1992, ""), ("KISNA launched", 2005, ""), ("KISNA outlets", "6,250+", "reported"), ("Export countries", "79 or 107+", "sources differ"),
+              ("Employees", "6,000-9,000", "sources differ"), ("2014 Diwali gifts - cars", 491, "reported"), ("2014 Diwali gifts - flats", 200, "reported")]:
+        m.append(r)
+    wb.save(os.path.join(ROOT, "awards_and_key_figures.xlsx")); wb.close()
+    d = docx.Document(); d.add_heading("Hari Krishna Exports - One-page brief", 0)
+    for t in ["Hari Krishna Exports (HK) is a Surat-based diamond manufacturer and exporter founded in 1992 by Savji Dholakia and his brothers.",
+              "Its jewellery brand KISNA, launched in 2005, is described as India's largest diamond jewellery brand.",
+              "HK is known for employee Diwali gifts, CSR through the Dholakia Foundation, and sustainability awards.",
+              "Public information only; see 07_sources.md and 06_faq_and_known_gaps.md."]:
+        d.add_paragraph(t)
+    d.save(os.path.join(ROOT, "company_brief.docx"))
+    print("Wrote", len(os.listdir(ROOT)), "files to", ROOT)
+
+
+def upload():
+    import httpx
+    api = "http://localhost:8000/api"
+    with httpx.Client(timeout=600) as c:
+        fid = next((f["id"] for f in c.get(f"{api}/folders").json() if f["name"] == FOLDER and f.get("parent_id") is None), None)
+        if fid is None:
+            fid = c.post(f"{api}/folders", json={"name": FOLDER, "parent_id": None}).json()["id"]
+        have = {d["name"] for d in c.get(f"{api}/documents").json() if d.get("folder_id") == fid}
+        for n in sorted(os.listdir(ROOT)):
+            if n in have:
+                print("skip", n); continue
+            with open(os.path.join(ROOT, n), "rb") as fh:
+                r = c.post(f"{api}/upload", files={"file": (n, fh)}, data={"folder_id": str(fid)})
+            print("OK  " if r.status_code == 200 else f"FAIL {r.status_code}", n)
+
+
+if __name__ == "__main__":
+    build()
+    if "--upload" in sys.argv:
+        upload()

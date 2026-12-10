@@ -1,0 +1,25 @@
+{
+  "company": "Hari Krishna Exports Private Limited",
+  "short_name": "HK",
+  "founded": 1992,
+  "founded_in": "Surat, Gujarat, India",
+  "founders": [
+    "Savji Dholakia",
+    "Himmat Dholakia",
+    "Tulsi Dholakia",
+    "Ghanshyam Dholakia"
+  ],
+  "chairman": "Savji Dholakia",
+  "headquarters": "Mumbai (BKC)",
+  "manufacturing": "Surat",
+  "brand": {
+    "name": "KISNA",
+    "launched": 2005,
+    "outlets": "6,250+"
+  },
+  "export_countries": {
+    "wikipedia": 79,
+    "press_release": "107+"
+  },
+  "website": "hk.co"
+}

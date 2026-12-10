@@ -1,4 +1,4 @@
-import { LayoutDashboard, MessageSquare, Settings } from 'lucide-react'
+import { LayoutDashboard, Menu, MessageSquare, Settings } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { listDocs, listFolders, upload, type Doc, type Folder } from '@/api'
 import { Chat } from '@/components/Chat'
@@ -18,6 +18,7 @@ export default function App() {
   const [tab, setTab] = useState<'dashboard' | 'chat'>('dashboard')
   const [dragging, setDragging] = useState(false)
   const [notes, setNotes] = useState<{ id: number; text: string; bad?: boolean }[]>([])
+  const [menu, setMenu] = useState(false)
   const [viewing, setViewing] = useState<number | null>(null)
   const [pending, setPending] = useState<string | null>(null)
 
@@ -47,8 +48,11 @@ export default function App() {
 
   return (
     <div className="flex h-screen">
-      <Sidebar docs={docs} folders={folders} selected={selected} folder={folder} onSelect={setSelected} onView={setViewing} onFolder={setFolder} onChange={refresh} />
-      <main className="relative flex min-w-0 flex-1 flex-col gap-4 overflow-hidden p-6"
+      {menu && <div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => setMenu(false)} />}
+      <div className={cn('fixed inset-y-0 left-0 z-30 transition-transform md:static md:translate-x-0', menu ? 'translate-x-0' : '-translate-x-full')}>
+        <Sidebar docs={docs} folders={folders} selected={selected} folder={folder} onSelect={(i) => { setSelected(i); setMenu(false) }} onView={setViewing} onFolder={(f) => { setFolder(f); setMenu(false) }} onChange={refresh} />
+      </div>
+      <main className="relative flex min-w-0 flex-1 flex-col gap-4 overflow-hidden p-3 sm:p-6"
         onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false) }}
         onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files) }}>
@@ -56,7 +60,8 @@ export default function App() {
         <div className="absolute bottom-4 right-4 z-20 space-y-2" aria-live="polite">
           {notes.map((n) => <p key={n.id} className={cn('glass rounded-lg border px-3 py-2 text-sm', n.bad ? 'border-red-500/50 text-red-300' : 'border-border')}>{n.text}</p>)}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
+          <button aria-label="Open files menu" onClick={() => setMenu(true)} className="grid size-8 place-items-center rounded-md hover:bg-muted md:hidden"><Menu className="size-5" /></button>
           {tabBtn('dashboard', 'Dashboard', <LayoutDashboard className="size-4" />)}
           {tabBtn('chat', 'Chat', <MessageSquare className="size-4" />)}
           <span className="flex-1" />
