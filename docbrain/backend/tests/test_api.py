@@ -769,3 +769,25 @@ def test_password_gate(client, monkeypatch):
     assert client.get("/api/documents", headers=good).status_code == 200
     monkeypatch.delenv("DOCBRAIN_PASSWORD")
     assert client.get("/api/documents").status_code == 200
+
+
+def _rpc(c, method, params=None, headers=None, id_=1):
+    h = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json", **(headers or {})}
+    return c.post("/mcp", json={"jsonrpc": "2.0", "id": id_, "method": method, "params": params or {}}, headers=h)
+
+
+def test_remote_mcp_endpoint_lists_and_runs_tools_behind_the_password(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "DB", str(tmp_path / "m.db"))
+    monkeypatch.setenv("DOCBRAIN_SETTINGS", str(tmp_path / "s.json"))
+    p = tmp_path / "sales_2026.csv"; p.write_text("month | city | units\nJan | Surat | 42\n")
+    monkeypatch.setenv("DOCBRAIN_PASSWORD", "s3cret")
+    with TestClient(main.app) as c:
+        assert _rpc(c, "tools/list").status_code == 401          # locked without the password
+        auth = {"Authorization": "Bearer s3cret"}
+        init = _rpc(c, "initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}, auth)
+        assert init.status_code == 200 and init.json()["result"]["serverInfo"]["name"] == "docbrain"
+        names = {t["name"] for t in _rpc(c, "tools/list", None, auth, 2).json()["result"]["tools"]}
+        assert {"search_documents", "ask_documents", "read_document", "list_documents", "list_folders", "document_insights"} <= names
+        main.ingest(str(p), "sales_2026.csv")
+        r = _rpc(c, "tools/call", {"name": "search_documents", "arguments": {"query": "sales report"}}, auth, 3).json()["result"]
+        assert "sales_2026.csv" in str(r)

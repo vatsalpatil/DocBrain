@@ -35,6 +35,11 @@ cd frontend && npm install && npm run dev        # http://localhost:5173
 ```
 MCP (Claude Desktop config): `{"command": "python", "args": ["<path>/backend/mcp_server.py"]}`
 
+**Remote MCP (hosted server):** the web app also serves the same tools at `https://<your-host>/mcp` (streamable HTTP). When `DOCBRAIN_PASSWORD` is set, send it as `Authorization: Bearer <password>`.
+Claude Code: `claude mcp add --transport http docbrain https://<your-host>/mcp --header "Authorization: Bearer <password>"`
+Claude Desktop (via the `mcp-remote` bridge): `{"command": "npx", "args": ["-y", "mcp-remote", "https://<your-host>/mcp", "--header", "Authorization: Bearer <password>"]}`
+Tools: `list_folders`, `list_documents`, `search_documents`, `read_document`, `ask_documents`, `document_insights`, `ingest_file`.
+
 ## Notes
 - Images: filename/size metadata, plus OCR if the Tesseract binary is installed. Legacy `.doc`/`.ppt` must be converted to `.docx`/`.pptx`.
 - Tests: `cd backend && pytest` (all formats, size limit, search, ask, insights, real Whisper).
