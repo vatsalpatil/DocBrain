@@ -56,7 +56,8 @@ export default function App() {
   useEffect(() => { window.addEventListener('docs-changed', refresh); return () => window.removeEventListener('docs-changed', refresh) }, [refresh])
 
   /** Imports files. Files attached in the chat go to the "Chat uploads" folder so they show up in Data sources too. */
-  async function addFiles(files: FileList | File[], from: 'chat' | 'import' = 'import') {
+  async function addFiles(files: FileList | File[], from: 'chat' | 'import' = 'import'): Promise<number[]> {
+    const ids: number[] = [] // document id per file, in order (-1 = failed)
     const list = Array.from(files) // copy now: the input's FileList is live and is emptied when the input resets
     let target = folder
     if (from === 'chat') {
@@ -68,11 +69,12 @@ export default function App() {
     if (from === 'chat') setRecent([])
     for (const f of list) {
       const id = Date.now() + Math.random()
-      try { const r = (await upload(f, target)) as { id: number }; if (from === 'chat') setRecent((x) => [...x, r.id]); setNotes((n) => [...n, { id, text: from === 'chat' ? `Added ${f.name} to ${CHAT_FOLDER}` : `Added ${f.name}` }]) }
-      catch (e) { setNotes((n) => [...n, { id, text: `${f.name}: ${(e as Error).message.replace(`${f.name}: `, '')}`, bad: true }]) }
+      try { const r = (await upload(f, target)) as { id: number }; ids.push(r.id); if (from === 'chat') setRecent((x) => [...x, r.id]); setNotes((n) => [...n, { id, text: from === 'chat' ? `Added ${f.name} to ${CHAT_FOLDER}` : `Added ${f.name}` }]) }
+      catch (e) { ids.push(-1); setNotes((n) => [...n, { id, text: `${f.name}: ${(e as Error).message.replace(`${f.name}: `, '')}`, bad: true }]) }
       setTimeout(() => setNotes((n) => n.filter((x) => x.id !== id)), 5000)
     }
     refresh()
+    return ids
   }
 
   const tabBtn = (id: Tab, label: string, icon: React.ReactNode) => (

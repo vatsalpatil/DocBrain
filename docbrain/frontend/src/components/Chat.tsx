@@ -1,10 +1,11 @@
 import { DEFAULT_FORMATS, isDownloadOnly, wantedFormats } from '@/lib/exportIntent'
 import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
-import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, Undo2, User, X } from 'lucide-react'
+import { ArrowUp, Check, Copy, FileText, Loader2, Mic, Paperclip, Sparkles, Square, Undo2, User, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
 import { Thinking } from '@/components/Thinking'
+import { deleteDoc } from '@/api'
 import { ACCEPT, askStream, type Doc, type Folder, type Scope } from '@/api'
 import { useDictation } from '@/lib/useDictation'
 import { Waveform } from '@/components/Waveform'
@@ -13,7 +14,7 @@ import { cn } from '@/lib/utils'
 
 const STARTERS = ['Summarize my documents', 'What are the key numbers or dates?', 'List action items as a table I can download', 'Draw a flow diagram of the main process']
 
-type Props = { initial: Msg[]; onSave: (m: Msg[]) => void; hasDocs: boolean; recent: number[]; docs: Doc[]; folders: Folder[]; scope: Scope; onScope: (s: Scope) => void; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => void }
+type Props = { initial: Msg[]; onSave: (m: Msg[]) => void; hasDocs: boolean; recent: number[]; docs: Doc[]; folders: Folder[]; scope: Scope; onScope: (s: Scope) => void; pending: string | null; onPendingUsed: () => void; onFiles: (f: FileList | File[]) => Promise<number[]> | void }
 
 /** Copies text (with a fallback for pages where the clipboard API is unavailable) and shows a tick for a moment. */
 function CopyButton({ text, label, className }: { text: string; label: string; className?: string }) {
@@ -64,6 +65,21 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
 
   const patchLast = (f: (m: Msg) => Msg) => setMsgs((m) => [...m.slice(0, -1), f(m[m.length - 1])])
 
+  type Att = { key: number; name: string; thumb?: string; id?: number; state: 'uploading' | 'ok' | 'failed' }
+  const [atts, setAtts] = useState<Att[]>([])
+  /** Attach: show each file as a chip in the box right away (image thumbnail or file icon), upload in the background. */
+  async function attach(files: FileList | File[]) {
+    const list = Array.from(files)
+    const fresh: Att[] = list.map((f, i) => ({ key: Date.now() + i + Math.random(), name: f.name, thumb: f.type.startsWith('image/') ? URL.createObjectURL(f) : undefined, state: 'uploading' }))
+    setAtts((a) => [...a, ...fresh])
+    const ids = (await onFiles(list)) ?? []
+    setAtts((a) => a.map((x) => { const i = fresh.findIndex((f) => f.key === x.key); return i < 0 ? x : { ...x, id: ids[i] > 0 ? ids[i] : undefined, state: ids[i] > 0 ? 'ok' : 'failed' } }))
+  }
+  function unattach(a: Att) {
+    if (a.thumb) URL.revokeObjectURL(a.thumb)
+    setAtts((x) => x.filter((y) => y.key !== a.key))
+    if (a.id) void deleteDoc(a.id).then(() => window.dispatchEvent(new Event('docs-changed'))).catch(() => {}) // removing the chip also removes the upload
+  }
   const hist = useRef(-1) // position while stepping back through earlier messages (-1 = not browsing)
   /** Rewind the conversation to just before this message (it and everything after are removed) and put its text back in the box to edit or resend. */
   function revert(i: number) {
@@ -76,10 +92,11 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     const question = text.trim()
     if (!question || busy) return
     dict.cancel(); hist.current = -1
+    const sentAtts = atts; setAtts([]); sentAtts.forEach((a) => a.thumb && setTimeout(() => URL.revokeObjectURL(a.thumb!), 60000))
     const cmd = parseCommand(question, folders)
     if (cmd) { // organising files: done locally, no AI call, no tokens
       setQ(''); dirty.current = true
-      setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: 'Working on it…' }])
+      setMsgs((m) => [...m, { role: 'user', text: question, files: atts.filter((a) => a.state === 'ok').map((a) => a.name) }, { role: 'assistant', text: 'Working on it…' }])
       try { const reply = await runCommand(cmd, question, recent, scope.docs); patchLast((m) => ({ ...m, text: reply })) }
       catch (err) { patchLast((m) => ({ ...m, text: `Could not do that: ${(err as Error).message}`, error: true })) }
       return
@@ -87,12 +104,12 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     const prev = [...msgsRef.current].reverse().find((m) => m.role === 'assistant' && m.text && !m.error)
     if (prev && isDownloadOnly(question) && (wantedFormats(question) || /\b(?:download|export)\b/i.test(question))) { // just a download request: reuse the last answer, no AI call
       setQ(''); dirty.current = true
-      setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: 'Here is the last answer as a file. Pick a format, or tap "Need another format?" for more.', exportOf: prev.text, exportFormats: wantedFormats(question) ?? DEFAULT_FORMATS }])
+      setMsgs((m) => [...m, { role: 'user', text: question, files: atts.filter((a) => a.state === 'ok').map((a) => a.name) }, { role: 'assistant', text: 'Here is the last answer as a file. Pick a format, or tap "Need another format?" for more.', exportOf: prev.text, exportFormats: wantedFormats(question) ?? DEFAULT_FORMATS }])
       return
     }
     const history = msgsRef.current.filter((m) => !m.error).map((m) => ({ role: m.role, content: m.text }))
     setQ(''); setBusy(true); dirty.current = true
-    setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
+    setMsgs((m) => [...m, { role: 'user', text: question, files: atts.filter((a) => a.state === 'ok').map((a) => a.name) }, { role: 'assistant', text: '' }])
     const ctl = (abort.current = new AbortController())
     // Pacing: each step of the thinking appears about every 900 ms, then the answer types out at a calm, readable speed
     // (a fixed 4 characters every 40 ms (about 100 a second) however fast the model produces text, with a small cushion so it never stops and starts).
@@ -153,7 +170,10 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
             <div key={i} className="group flex items-start justify-end gap-2">
               <button type="button" onClick={() => revert(i)} aria-label="Revert chat to here" title="Revert chat to here: removes this message and the replies after it, and puts it back in the box" className="mt-2 grid size-7 place-items-center rounded-md text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"><Undo2 className="size-3.5" /></button>
               <CopyButton text={m.text} label="Copy your message" className="mt-2 opacity-0 transition focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100" />
-              <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-sm text-primary-foreground">{m.text}</div>
+              <div className="max-w-[80%] rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-sm text-primary-foreground">
+                {!!m.files?.length && <div className="mb-1.5 flex flex-wrap gap-1.5">{m.files.map((f) => <span key={f} className="inline-flex max-w-full items-center gap-1 rounded-full bg-black/20 px-2 py-0.5 text-xs"><FileText className="size-3 shrink-0" /><span className="truncate">{f}</span></span>)}</div>}
+                <div className="whitespace-pre-wrap">{m.text}</div>
+              </div>
               <div className="grid size-8 shrink-0 place-items-center rounded-full bg-muted"><User className="size-4" /></div>
             </div>
           ) : (
@@ -182,12 +202,24 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       <ScopePicker docs={docs} folders={folders} scope={scope} onChange={onScope} />
       {dict.error && <p role="alert" className="mb-1 text-xs text-red-400">{dict.error}</p>}
       <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className={cn('glass mb-2 flex flex-wrap items-end gap-2 rounded-2xl border p-2 transition focus-within:border-primary', dict.active ? 'border-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_25%,transparent)]' : 'border-border')}>
-        <input ref={fileInput} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) onFiles(e.target.files); e.target.value = '' }} />
+        {!!atts.length && (
+          <div className="flex w-full flex-wrap gap-2 px-1 pt-1">
+            {atts.map((a) => (
+              <div key={a.key} title={a.name} className={cn('group/att relative flex items-center gap-2 overflow-hidden rounded-xl border bg-muted/60 text-xs', a.thumb ? 'size-16 justify-center' : 'max-w-[14rem] py-1.5 pl-2 pr-7', a.state === 'failed' ? 'border-red-400/70' : 'border-border')}>
+                {a.thumb ? <img src={a.thumb} alt={a.name} className="size-full object-cover" /> : <><FileText className="size-4 shrink-0 text-accent" /><span className="truncate">{a.name}</span></>}
+                {a.state === 'uploading' && <span className="absolute inset-0 grid place-items-center bg-black/40"><Loader2 className="size-4 animate-spin text-white" /></span>}
+                {a.state === 'failed' && <span className="absolute inset-x-0 bottom-0 bg-red-500/80 text-center text-[10px] text-white">failed</span>}
+                <button type="button" aria-label={`Remove ${a.name}`} onClick={() => unattach(a)} className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-black/60 text-white opacity-90 hover:bg-black"><X className="size-3" /></button>
+              </div>
+            ))}
+          </div>
+        )}
+        <input ref={fileInput} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) void attach(e.target.files); e.target.value = '' }} />
         {!dict.active && <button type="button" aria-label="Attach files" onClick={() => fileInput.current?.click()} className="grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"><Paperclip className="size-4" /></button>}
         <textarea
           ref={area} aria-label="Question" rows={1} value={q} placeholder={dict.active ? 'Listening…' : 'Ask about your data…'}
           onChange={(e) => setQ(e.target.value)}
-          onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); onFiles(e.clipboardData.files) } }}
+          onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files) } }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(q) }
             else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { // like a terminal / Claude: step through your earlier messages
