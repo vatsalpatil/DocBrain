@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><title>DocBrain</title><style>
+*{box-sizing:border-box;margin:0}html,body{width:100%;height:100%;overflow:hidden;background:#090912;color:#eef;font-family:"Segoe UI",system-ui,sans-serif}
+.bg{position:fixed;inset:0;overflow:hidden}.orb{position:absolute;border-radius:50%;filter:blur(70px);opacity:.55}
+.o1{width:640px;height:640px;left:-120px;top:-140px;background:#6d5cf0;animation:d1 9s ease-in-out infinite alternate}
+.o2{width:560px;height:560px;right:-120px;bottom:-160px;background:#16c4d9;animation:d2 11s ease-in-out infinite alternate}
+.o3{width:420px;height:420px;left:46%;top:38%;background:#b05cf0;opacity:.3;animation:d3 8s ease-in-out infinite alternate}
+@keyframes d1{to{transform:translate(180px,120px) scale(1.15)}}@keyframes d2{to{transform:translate(-160px,-100px) scale(1.1)}}@keyframes d3{to{transform:translate(-200px,90px) scale(1.25)}}
+.grid{position:absolute;inset:0;background-image:radial-gradient(#ffffff1c 1px,transparent 1px);background-size:30px 30px;mask-image:radial-gradient(circle at 50% 50%,#000 20%,transparent 75%)}
+main{position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:22px;padding:0 90px}
+.logo{width:104px;height:104px;border-radius:28px;background:linear-gradient(135deg,#7c6cf6,#22d3ee);display:grid;place-items:center;box-shadow:0 20px 70px #6d5cf088;animation:pop .9s cubic-bezier(.2,1.4,.4,1) both}
+.logo svg{width:56px;height:56px}
+h1{font-size:92px;letter-spacing:-2px;font-weight:800;background:linear-gradient(90deg,#8d7dff,#3fe0f5);-webkit-background-clip:text;color:transparent;animation:rise .9s .35s both}
+p{font-size:34px;color:#c9c9e6;animation:rise .9s .75s both;max-width:1000px;line-height:1.35}
+.chips{display:flex;gap:14px;flex-wrap:wrap;justify-content:center;animation:rise .9s 1.2s both}
+.chip{padding:10px 20px;border:1px solid #ffffff30;border-radius:999px;background:#ffffff10;font-size:22px;color:#e3e3ff}
+.cmd{font:600 34px "Cascadia Code",Consolas,monospace;background:#0e0e1c;border:1px solid #3a3a60;border-radius:16px;padding:20px 34px;color:#9ff0ff;text-align:left;line-height:1.7;animation:rise .9s 1.1s both;box-shadow:0 20px 60px #0008}
+.cmd i{color:#7c7ca8;font-style:normal}.url{font-size:26px;color:#9a9acb;animation:rise .9s 1.8s both}
+@keyframes rise{from{opacity:0;transform:translateY(26px)}to{opacity:1;transform:none}}@keyframes pop{from{opacity:0;transform:scale(.4) rotate(-12deg)}to{opacity:1;transform:none}}
+</style></head><body><div class="bg"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div><div class="grid"></div></div>
+<main id="m"></main>
+<script>
+const star='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.7 1.8L21.5 17.5l-1.8.7L19 20l-.7-1.8-1.8-.7 1.8-.7z"/></svg>';
+const k=location.hash.slice(1);
+document.getElementById('m').innerHTML = k==='outro'
+ ? `<div class="logo">${star}</div><h1>DocBrain</h1><p>Ask your data anything.</p><div class="cmd"><i>$</i> git clone github.com/vatsalpatil/DocBrain<br><i>$</i> cd DocBrain/docbrain<br><i>$</i> python run.py</div><div class="url">then open http://localhost:5173</div>`
+ : `<div class="logo">${star}</div><h1>DocBrain</h1><p>Chat with your files. Get answers with sources, charts and downloads.</p><div class="chips"><span class="chip">PDF · Word · Excel · Slides</span><span class="chip">Audio &amp; video</span><span class="chip">Web search</span><span class="chip">Memory</span><span class="chip">Claude (MCP)</span></div>`;
+</script></body></html>

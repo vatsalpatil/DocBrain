@@ -3,3 +3,5 @@ __pycache__/
 .venv/
 docbrain/samples/bulk_data/
 *.log
+docbrain/video/work/
+docbrain/video/out/
