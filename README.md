@@ -26,3 +26,8 @@ pytest
 This repo demonstrates the integration workflow (capture → STT → LLM → Voice output).
 It does not include custom-trained studio models; swap the transcription stage for a
 fine-tuned model via `transcribe.py` if you have one.
+
+## Test status
+- Unit tests (`pytest`, CI): offline rules, Claude + Ollama backends (mocked), fallback, CLI.
+- Verified manually on Windows: real Whisper (CPU) transcription of synthesized speech, `--talk` TTS.
+- Not verified: live microphone capture (no input device on the dev machine), live Ollama/Claude calls.

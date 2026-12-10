@@ -9,8 +9,11 @@ def record(seconds: float, path: str, rate: int = 16000) -> str:
     except ImportError:
         raise SystemExit("Recording needs: pip install sounddevice")
 
-    data = sd.rec(int(seconds * rate), samplerate=rate, channels=1, dtype="int16")
-    sd.wait()
+    try:
+        data = sd.rec(int(seconds * rate), samplerate=rate, channels=1, dtype="int16")
+        sd.wait()
+    except sd.PortAudioError as e:
+        raise SystemExit(f"No usable microphone: {e}")
     with wave.open(path, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
