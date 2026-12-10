@@ -33,7 +33,8 @@ def llm(text: str) -> dict:
         messages=[{"role": "user", "content":
                    'Return only JSON {"summary":str,"keywords":[str],"action_items":[str]} for:\n' + text}],
     )
-    out = json.loads(msg.content[0].text)
+    raw = re.sub(r"^```(?:json)?|```$", "", msg.content[0].text.strip(), flags=re.M).strip()
+    out = json.loads(raw)
     out["backend"] = "claude"
     return out
 
