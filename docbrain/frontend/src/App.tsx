@@ -98,7 +98,7 @@ export default function App() {
       <main className="relative flex min-w-0 flex-1 flex-col gap-4 overflow-hidden p-3 sm:p-6"
         onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
         onDragLeave={(e) => { if (e.currentTarget === e.target) setDragging(false) }}
-        onDrop={(e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files) }}>
+        onDrop={(e) => { e.preventDefault(); setDragging(false); const fl = Array.from(e.dataTransfer.files); if (tab === 'chat') window.dispatchEvent(new CustomEvent('chat-attach', { detail: fl })); else void addFiles(fl) }}>
         {dragging && <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-primary bg-primary/10 text-lg font-medium backdrop-blur-sm">Drop files to add them to DocBrain</div>}
         <div className="absolute bottom-4 right-4 z-20 space-y-2" aria-live="polite">
           {notes.map((n) => <p key={n.id} className={cn('glass rounded-lg border px-3 py-2 text-sm', n.bad ? 'border-red-500/50 text-red-300' : 'border-border')}>{n.text}</p>)}

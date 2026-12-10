@@ -75,6 +75,11 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     const ids = (await onFiles(list)) ?? []
     setAtts((a) => a.map((x) => { const i = fresh.findIndex((f) => f.key === x.key); return i < 0 ? x : { ...x, id: ids[i] > 0 ? ids[i] : undefined, state: ids[i] > 0 ? 'ok' : 'failed' } }))
   }
+  const attachRef = useRef(attach); attachRef.current = attach
+  useEffect(() => { // files dropped anywhere on the page while in chat
+    const h = (e: Event) => { const f = (e as CustomEvent<File[]>).detail; if (f?.length) void attachRef.current(f) }
+    window.addEventListener('chat-attach', h); return () => window.removeEventListener('chat-attach', h)
+  }, [])
   function unattach(a: Att) {
     if (a.thumb) URL.revokeObjectURL(a.thumb)
     setAtts((x) => x.filter((y) => y.key !== a.key))
