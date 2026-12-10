@@ -59,16 +59,27 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     setQ(''); setBusy(true); dirty.current = true
     setMsgs((m) => [...m, { role: 'user', text: question }, { role: 'assistant', text: '' }])
     const ctl = (abort.current = new AbortController())
+    // Smooth streaming: tokens arrive in bursts, so buffer them and reveal at a steady, quick pace (faster when the buffer is large).
+    let queue = ''
+    const timer = window.setInterval(() => {
+      if (!queue) return
+      const n = Math.min(queue.length, Math.max(3, Math.ceil(queue.length / 20)))
+      const piece = queue.slice(0, n); queue = queue.slice(n)
+      patchLast((m) => ({ ...m, text: m.text + piece }))
+    }, 24)
     try {
       await askStream(question, history, (e) => {
         if (e.type === 'sources') patchLast((m) => ({ ...m, sources: e.sources }))
-        else if (e.type === 'token') patchLast((m) => ({ ...m, text: m.text + e.text }))
+        else if (e.type === 'token') queue += e.text
         else if (e.type === 'done') { patchLast((m) => ({ ...m, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images })); window.dispatchEvent(new Event('usage-changed')) }
         else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
       }, ctl.signal, scope)
     } catch (err) {
-      if ((err as Error).name !== 'AbortError') patchLast((m) => ({ ...m, text: (err as Error).message, error: true }))
+      if ((err as Error).name === 'AbortError') queue = ''
+      else patchLast((m) => ({ ...m, text: (err as Error).message, error: true }))
     }
+    while (queue && !ctl.signal.aborted) await new Promise((r) => setTimeout(r, 24)) // let the reveal finish
+    window.clearInterval(timer)
     setBusy(false)
   }
 
