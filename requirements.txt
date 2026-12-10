@@ -1,0 +1,6 @@
+# all optional; the pipeline degrades gracefully without them
+faster-whisper
+sounddevice
+pyttsx3
+anthropic
+pytest
