@@ -25,7 +25,7 @@ def api_key():
 
 
 def model():
-    return load().get("model") or os.getenv("OPENROUTER_MODEL") or "meta-llama/llama-3.3-70b-instruct:free"
+    return load().get("model") or os.getenv("OPENROUTER_MODEL") or "openrouter/free"
 
 
 def public() -> dict:

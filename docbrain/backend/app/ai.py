@@ -31,3 +31,28 @@ def answer(question: str, hits: list[dict]) -> dict:
                      {"role": "user", "content": f"Excerpts:\n{ctx}\n\nQuestion: {question}"}]})
     r.raise_for_status()
     return {"answer": r.json()["choices"][0]["message"]["content"], "model": model, "sources": sources}
+
+
+def list_models() -> list[dict]:
+    """Models available on OpenRouter, free ones first."""
+    r = httpx.get("https://openrouter.ai/api/v1/models", timeout=30)  # public endpoint, no key needed
+    r.raise_for_status()
+    out = []
+    for m in r.json().get("data", []):
+        if (m.get("architecture") or {}).get("output_modalities", ["text"]) != ["text"]:  # chat models only
+            continue
+        p = m.get("pricing") or {}
+        free = str(p.get("prompt", "1")) in ("0", "0.0") and str(p.get("completion", "1")) in ("0", "0.0")
+        out.append({"id": m["id"], "name": m.get("name", m["id"]), "free": free, "context": m.get("context_length")})
+    return sorted(out, key=lambda x: (not x["free"], x["name"].lower()))
+
+
+def describe_error(e: Exception) -> str:
+    if isinstance(e, httpx.HTTPStatusError):
+        code = e.response.status_code
+        if code in (401, 403):
+            return "OpenRouter rejected the token - check it in Settings."
+        if code == 429:
+            return "OpenRouter rate limit reached - try again shortly or pick another model."
+        return f"OpenRouter error {code} - the chosen model may be unavailable."
+    return f"Could not reach OpenRouter: {e}"

@@ -39,6 +39,7 @@ export function Dashboard({ docs, selected }: { docs: Doc[]; selected: number | 
         <Card>
           <CardHeader><CardTitle>Insights: {data.name}</CardTitle></CardHeader>
           <CardContent className="space-y-3 text-sm">
+            {data.ai_error && <p role="alert" className="rounded-md bg-amber-50 p-3 text-amber-800">{data.ai_error}</p>}
             {data.ai_summary && <p className="rounded-md bg-muted p-3">{data.ai_summary}</p>}
             <div className="flex flex-wrap gap-1.5">
               {data.keywords.map((k) => <span key={k} className="rounded-full bg-muted px-2 py-0.5 text-xs">{k}</span>)}

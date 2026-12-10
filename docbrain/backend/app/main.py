@@ -64,7 +64,10 @@ class Ask(BaseModel):
 
 @app.post("/api/ask")
 def ask(body: Ask):
-    return ai.answer(body.question, store.search(body.question, 5))
+    try:
+        return ai.answer(body.question, store.search(body.question, 5))
+    except Exception as e:
+        raise HTTPException(502, ai.describe_error(e))
 
 
 @app.get("/api/documents/{doc_id}/insights")
@@ -73,7 +76,11 @@ def doc_insights(doc_id: int):
     if not doc:
         raise HTTPException(404, "Not found")
     out = insights.build(doc)
-    out["ai_summary"] = ai.summarize(doc["text"])
+    try:
+        out["ai_summary"] = ai.summarize(doc["text"])
+    except Exception as e:  # bad token / network: keep the dashboard working
+        out["ai_summary"] = None
+        out["ai_error"] = ai.describe_error(e)
     return out
 
 
@@ -92,3 +99,11 @@ def put_settings(body: SettingsIn):
     settings.save(openrouter_key=body.openrouter_key.strip() if body.openrouter_key is not None else None,
                   model=body.model.strip() if body.model else None)
     return settings.public()
+
+
+@app.get("/api/models")
+def models():
+    try:
+        return ai.list_models()
+    except Exception as e:
+        raise HTTPException(502, f"Could not load models from OpenRouter: {e}")

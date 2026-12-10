@@ -11,7 +11,7 @@ Everything is converted to text, stored in SQLite (FTS5 full-text search), and y
 **Stack:** FastAPI · SQLite FTS5 · faster-whisper (audio/video, free/local) · React + Vite + TypeScript + Tailwind v4 + shadcn-style components.
 
 ## AI
-Set `OPENROUTER_API_KEY` (and optionally `OPENROUTER_MODEL`, default a free Llama model) for real answers via
+Set `OPENROUTER_API_KEY` (and optionally `OPENROUTER_MODEL`, default `openrouter/free`) for real answers via
 [OpenRouter](https://openrouter.ai). Without a key, chat returns the best matching passages, so the app works free/offline.
 
 ## Run

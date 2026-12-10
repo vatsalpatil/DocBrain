@@ -117,3 +117,29 @@ def test_settings_key_roundtrip(client, tmp_path):
     assert "secret" not in client.get("/api/settings").text
     client.put("/api/settings", json={"openrouter_key": ""})
     assert client.get("/api/settings").json()["has_key"] is False
+
+
+def test_models_list_free_first(client, monkeypatch):
+    from app import ai
+    class R:
+        def raise_for_status(self): pass
+        def json(self): return {"data": [
+            {"id": "b/paid", "name": "Paid", "pricing": {"prompt": "0.001", "completion": "0.002"}, "context_length": 8000},
+            {"id": "a/free:free", "name": "Free", "pricing": {"prompt": "0", "completion": "0"}, "context_length": 4000}]}
+    monkeypatch.setattr(ai.httpx, "get", lambda *a, **k: R())
+    m = client.get("/api/models").json()
+    assert [x["id"] for x in m] == ["a/free:free", "b/paid"] and m[0]["free"] and not m[1]["free"]
+
+
+def test_bad_token_does_not_break_insights_or_ask(client, tmp_path, monkeypatch):
+    import httpx
+    from app import ai
+    p = tmp_path / "n.csv"; p.write_text("a,b\nlapis,3\n"); d = up(client, p).json()
+    monkeypatch.setenv("OPENROUTER_API_KEY", "bad")
+    def deny(*a, **k):
+        raise httpx.HTTPStatusError("x", request=httpx.Request("POST", "http://x"), response=httpx.Response(401))
+    monkeypatch.setattr(ai.httpx, "post", deny)
+    r = client.get(f"/api/documents/{d['id']}/insights")
+    assert r.status_code == 200 and "rejected the token" in r.json()["ai_error"]
+    a = client.post("/api/ask", json={"question": "lapis"})
+    assert a.status_code == 502 and "rejected the token" in a.json()["detail"]

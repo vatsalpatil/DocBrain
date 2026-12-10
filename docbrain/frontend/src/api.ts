@@ -1,7 +1,7 @@
 export type Doc = { id: number; name: string; kind: string; chars: number; added: number }
 export type NumStat = { count: number; min: number; max: number; mean: number; sum: number }
 export type Insights = {
-  id: number; name: string; chars: number; keywords: string[]; preview: string; ai_summary: string | null
+  id: number; name: string; chars: number; keywords: string[]; preview: string; ai_summary: string | null; ai_error?: string
   table: { rows: number; columns: string[]; numeric: Record<string, NumStat> } | null
 }
 export type Answer = { answer: string; model: string | null; sources: { doc_id: number; name: string }[] }
@@ -31,3 +31,6 @@ export type Settings = { has_key: boolean; key_hint: string; model: string }
 export const getSettings = () => fetch('/api/settings').then(j<Settings>)
 export const saveSettings = (s: { openrouter_key?: string; model?: string }) =>
   fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).then(j<Settings>)
+
+export type ModelInfo = { id: string; name: string; free: boolean; context: number | null }
+export const listModels = () => fetch('/api/models').then(j<ModelInfo[]>)
