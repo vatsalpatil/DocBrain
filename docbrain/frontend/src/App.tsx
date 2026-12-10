@@ -1,5 +1,6 @@
 import { Database, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
+import { Ambient } from '@/components/Ambient'
 import { UsageBadge } from '@/components/UsageBadge'
 import { createFolder, listDocs, listFolders, upload, type Doc, type Folder, type Scope } from '@/api'
 import { Chat } from '@/components/Chat'
@@ -80,6 +81,7 @@ export default function App() {
 
   return (
     <div className="flex h-screen">
+      <Ambient />
       {menu && <div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => setMenu(false)} />}
       <div style={{ ['--sw' as string]: `${collapsed ? 0 : sw}px` }}
         className={cn('fixed inset-y-0 left-0 z-30 w-72 max-w-[85vw] transition-transform md:relative md:w-[var(--sw)] md:max-w-none md:translate-x-0 md:shrink-0', menu ? 'translate-x-0' : '-translate-x-full', collapsed && 'md:overflow-hidden')}>
