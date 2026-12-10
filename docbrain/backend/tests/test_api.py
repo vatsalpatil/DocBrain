@@ -11,6 +11,7 @@ from app import main, store
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DB", str(tmp_path / "t.db"))
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("DOCBRAIN_SETTINGS", str(tmp_path / "s.json"))
     return TestClient(main.app)
 
 
@@ -107,3 +108,12 @@ def test_insights_table(client, tmp_path):
     assert r["table"]["numeric"]["qty"]["sum"] == 6 and r["table"]["numeric"]["price"]["max"] == 100
     assert r["ai_summary"] is None
     assert client.get("/api/documents/999/insights").status_code == 404
+
+
+def test_settings_key_roundtrip(client, tmp_path):
+    assert client.get("/api/settings").json()["has_key"] is False
+    r = client.put("/api/settings", json={"openrouter_key": "sk-or-secret1234", "model": "x/y"}).json()
+    assert r == {"has_key": True, "key_hint": "...1234", "model": "x/y"}
+    assert "secret" not in client.get("/api/settings").text
+    client.put("/api/settings", json={"openrouter_key": ""})
+    assert client.get("/api/settings").json()["has_key"] is False

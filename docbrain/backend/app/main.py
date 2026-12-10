@@ -5,7 +5,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from . import ai, insights, parsers, store
+from . import ai, insights, parsers, settings, store
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -75,3 +75,20 @@ def doc_insights(doc_id: int):
     out = insights.build(doc)
     out["ai_summary"] = ai.summarize(doc["text"])
     return out
+
+
+class SettingsIn(BaseModel):
+    openrouter_key: str | None = None
+    model: str | None = None
+
+
+@app.get("/api/settings")
+def get_settings():
+    return settings.public()
+
+
+@app.put("/api/settings")
+def put_settings(body: SettingsIn):
+    settings.save(openrouter_key=body.openrouter_key.strip() if body.openrouter_key is not None else None,
+                  model=body.model.strip() if body.model else None)
+    return settings.public()

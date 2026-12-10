@@ -26,3 +26,8 @@ export function upload(file: File) {
   f.append('file', file)
   return fetch('/api/upload', { method: 'POST', body: f }).then(j)
 }
+
+export type Settings = { has_key: boolean; key_hint: string; model: string }
+export const getSettings = () => fetch('/api/settings').then(j<Settings>)
+export const saveSettings = (s: { openrouter_key?: string; model?: string }) =>
+  fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).then(j<Settings>)
