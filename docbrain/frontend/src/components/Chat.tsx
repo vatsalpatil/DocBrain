@@ -1,7 +1,7 @@
 import { DEFAULT_FORMATS, isDownloadOnly, wantedFormats } from '@/lib/exportIntent'
 import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
-import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User, X } from 'lucide-react'
+import { ArrowUp, Check, Copy, Loader2, Mic, Paperclip, Sparkles, Square, Undo2, User, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { ExportBar, Rich } from '@/components/Rich'
 import { Thinking } from '@/components/Thinking'
@@ -65,6 +65,13 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
   const patchLast = (f: (m: Msg) => Msg) => setMsgs((m) => [...m.slice(0, -1), f(m[m.length - 1])])
 
   const hist = useRef(-1) // position while stepping back through earlier messages (-1 = not browsing)
+  /** Rewind the conversation to just before this message (it and everything after are removed) and put its text back in the box to edit or resend. */
+  function revert(i: number) {
+    if (busy) abort.current?.abort()
+    const text = msgs[i].text
+    setMsgs((m) => m.slice(0, i)); dirty.current = true; hist.current = -1
+    setQ(text); requestAnimationFrame(() => { const t = document.querySelector<HTMLTextAreaElement>('form textarea'); t?.focus(); t?.setSelectionRange(text.length, text.length) })
+  }
   async function send(text: string) {
     const question = text.trim()
     if (!question || busy) return
@@ -141,6 +148,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
           const last = i === msgs.length - 1
           return m.role === 'user' ? (
             <div key={i} className="group flex items-start justify-end gap-2">
+              <button type="button" onClick={() => revert(i)} aria-label="Revert chat to here" title="Revert chat to here: removes this message and the replies after it, and puts it back in the box" className="mt-2 grid size-7 place-items-center rounded-md text-muted-foreground opacity-0 transition hover:bg-muted hover:text-foreground focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"><Undo2 className="size-3.5" /></button>
               <CopyButton text={m.text} label="Copy your message" className="mt-2 opacity-0 transition focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100" />
               <div className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-primary px-4 py-2.5 text-sm text-primary-foreground">{m.text}</div>
               <div className="grid size-8 shrink-0 place-items-center rounded-full bg-muted"><User className="size-4" /></div>
