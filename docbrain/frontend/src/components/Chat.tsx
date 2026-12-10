@@ -147,6 +147,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
                 {!!m.text && !(busy && last) && (
                   <div className="flex flex-wrap items-center gap-3">
                     <CopyButton text={m.text} label="Copy answer" />
+                    {(!!m.ms || !!m.tokens) && <span className="text-xs text-muted-foreground">{m.ms ? `${(m.ms / 1000).toFixed(1)}s` : ''}{m.ms && m.tokens ? ' \u00b7 ' : ''}{m.tokens ? `${m.tokens.toLocaleString()} tokens` : ''}</span>}
                   </div>
                 )}
               </div>
