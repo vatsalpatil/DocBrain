@@ -97,6 +97,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
     const question = text.trim()
     if (!question || busy) return
     dict.cancel(); hist.current = -1
+    const attachedIds = atts.flatMap((a) => (a.id ? [a.id] : [])) // a message with attachments is about those files, not the whole library
     const sentAtts = atts; setAtts([]); sentAtts.forEach((a) => a.thumb && setTimeout(() => URL.revokeObjectURL(a.thumb!), 60000))
     const cmd = parseCommand(question, folders)
     if (cmd) { // organising files: done locally, no AI call, no tokens
@@ -139,7 +140,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
         else if (e.type === 'token') queue += e.text
         else if (e.type === 'done') { patchLast((m) => ({ ...m, sources: e.cited ?? m.sources, model: e.model, reason: e.reason, key: e.key, tokens: e.tokens, switched: e.switched, skipped: e.skipped, images: e.images, at: Date.now() })); window.dispatchEvent(new Event('usage-changed')) }
         else { patchLast((m) => ({ ...m, text: m.text || e.message, error: true })); window.dispatchEvent(new Event('usage-changed')) }
-      }, ctl.signal, scope)
+      }, ctl.signal, attachedIds.length ? { folders: [], docs: attachedIds } : scope)
       streamDone = true
     } catch (err) {
       if ((err as Error).name === 'AbortError') { queue = ''; stepQ.length = 0 }

@@ -316,6 +316,11 @@ def _images_for(question: str, hits: list[dict], scope: list[int] | None) -> lis
     if router.wants_images(question):
         for d in store.recent_images(3, scope):
             docs.setdefault(d["id"], {"doc_id": d["id"], "kind": d["kind"]})
+    if scope is not None and len(scope) <= 3:  # the user pointed at specific files (e.g. just attached an image): show those images to the model
+        for did in scope:
+            d = store.get_doc(did)
+            if d and d["kind"] in store.IMAGE_KINDS:
+                docs.setdefault(did, {"doc_id": did, "kind": d["kind"]})
     out = []
     for did, h in list(docs.items())[:3]:
         p = store.image_path(did, h["kind"])
