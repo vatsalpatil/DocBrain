@@ -127,3 +127,6 @@ export const fileUrl = (id: number, download = false) => `/api/documents/${id}/f
 
 /** What chat works on: empty lists = all documents. */
 export type Scope = { folders: number[]; docs: number[] }
+
+/** Starts loading the speech model on the server so the first dictation chunk is fast. */
+export const warmupSTT = () => fetch('/api/transcribe/warmup', { method: 'POST' }).catch(() => {})

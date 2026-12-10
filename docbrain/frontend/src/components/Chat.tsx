@@ -176,7 +176,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
               <Waveform analyser={dict.analyser} bars={36} className="h-6 min-w-0 flex-1" />
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dict.phase === 'finishing' ? 'Finishing…' : `${Math.floor(dict.seconds / 60)}:${String(dict.seconds % 60).padStart(2, '0')}`}</span>
             </div>
-            <button type="button" aria-label="Stop dictation" title="Done" disabled={dict.phase === 'finishing'} onClick={toggleMic} className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-60">
+            <button type="button" aria-label={dict.phase === 'finishing' ? 'Skip waiting' : 'Stop dictation'} title={dict.phase === 'finishing' ? 'Use the text so far' : 'Done'} onClick={dict.phase === 'finishing' ? dict.skip : toggleMic} className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
               {dict.phase === 'finishing' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
             </button>
           </div>

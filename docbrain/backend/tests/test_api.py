@@ -194,7 +194,7 @@ def test_export_roundtrip_content(client, tmp_path):
 
 
 def test_transcribe_endpoint_mocked(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(main.parsers, "_media", lambda p: " hello world ")
+    monkeypatch.setattr(main.live_stt, "transcribe", lambda p: " hello world ")
     r = client.post("/api/transcribe", files={"file": ("rec.webm", b"data")})
     assert r.json() == {"text": "hello world"}
     monkeypatch.setattr(main, "MAX_MB", 0)

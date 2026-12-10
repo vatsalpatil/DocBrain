@@ -181,6 +181,33 @@ HK supplies jewellers, jewellery brands and retail chains in markets such as the
 Several unrelated firms have almost the same name. This knowledge base is only about **Hari Krishna Exports Pvt. Ltd., the diamond manufacturer (brand HK, KISNA)**. Others include Shree Hari Krishna Export (listed as a spices, tobacco and makhana exporter), Hari Krishna Trading Co. (Surat) and Hare Krishna Impex (Surat). Common spellings of the diamond company: *Hari Krishna*, *Harikrishna*, *HK*; "Hare Krishna" is usually a different business.
 """
 
+FINANCE = """# Turnover History and India Presence (public information)
+
+## Turnover (revenue) over the years
+HK is privately held and does not publish audited accounts on its website, so figures come from interviews, press and company-filing aggregators. **They disagree, so each is attributed:**
+
+| Period | Reported turnover | Source and caveat |
+|---|---|---|
+| FY 2007-08 (early years) | About **Rs 1,025 crore**, up 49% on the year before | Ghanshyam Dholakia, founder and MD, in a 2008 YourStory interview |
+| FY 2013-14 | About **USD 650 million (roughly Rs 4,000 crore)**, up 104% on the previous year | Company-style profile; unverified |
+| FY 2023-24 | **Rs 5,712.7 crore**, down about 36% on the year before | Tofler (based on company filings) |
+| 2023 (magazine) | About **USD 1.5 billion** a year | Rapaport magazine feature |
+| No year given | Rs 16,000 crore (US$2.1 billion); an older copy of the same page says Rs 7,000 crore | Wikipedia infobox, no year and no filing cited |
+
+**Short answer to "what was the early turnover?":** about **Rs 1,025 crore in FY 2007-08**, growing to roughly Rs 4,000 crore by 2014, according to the founder and a company profile.
+**Short answer to "what is the recent turnover?":** the filing-based figure is about **Rs 5,700 crore for FY 2023-24**; larger figures in circulation are unverified.
+Savji Dholakia's personal net worth is reported at around Rs 12,000 crore (a DNA India report; not verified).
+
+## India presence (KISNA retail brand and sales)
+HK sells to Indian consumers through **KISNA**, its diamond and gold jewellery brand. HK does **not publish an official count of Indian states**. Press reports of KISNA store openings place stores in at least **14 states and union territories** (counted here from the places named in those reports; this is not a company statement):
+Uttar Pradesh (Ayodhya, Bareilly, Lucknow, Prayagraj, Ghaziabad, Fatehpur, Etawah, Lalitpur, Budaun), Delhi, Maharashtra (Mumbai), Karnataka (Bangalore), Telangana (Hyderabad), West Bengal (Siliguri, Burdwan), Haryana (Hisar), Chhattisgarh (Raipur, Ambikapur), Jammu and Kashmir (Jammu), Punjab (Jalandhar), Uttarakhand (Dehradun), Odisha (Cuttack, Berhampur), Bihar (Jehanabad) and Jharkhand (Deoghar, its first exclusive store there).
+
+**Store counts differ by date and by definition:**
+- A 2025 report: **64 exclusive showrooms and about 3,000 shop-in-shop outlets** across India.
+- Earlier reports: **3,500+ outlets** in total, or **150 exclusive outlets in 100+ cities** (target 200) plus 1,500+ shop-in-shop points. Counts that include shop-in-shop and retailer touchpoints are much larger than the number of KISNA-owned or franchised showrooms.
+- 2025 plan: **60+ new showrooms**, including Hyderabad, Kolkata, Chennai, Guwahati, Vizag, Rajkot, Meerut, Faridabad, Bhubaneswar and the states of Assam and Manipur.
+"""
+
 SOURCES = """# Sources
 
 This knowledge base uses public information only.
@@ -195,6 +222,11 @@ This knowledge base uses public information only.
 - Business Today (2018 Mercedes gift) - https://businesstoday.in/latest/corporate/story/surat-diamond-trader-savji-dholakia-gifts-mercedes-to-employees-109989-2018-09-28
 - Fortune (2016 Diwali gifts) - https://fortune.com/2016/10/28/india-boss-diwali-houses-jewelry-cars
 - YourStory interview with Ghanshyam Dholakia - https://yourstory.com/2008/10/ghanshyam-dholakia-founder-and-md-harikrishna-exports
+- YourStory 2008: Ghanshyam Dholakia interview (FY2007-08 turnover) - https://yourstory.com/2008/10/ghanshyam-dholakia-founder-and-md-harikrishna-exports
+- Tofler: Hari Krishna Exports Pvt Ltd (filing-based revenue) - https://www.tofler.in/hari-krishna-exports-private-limited/company/U36912MH2012PTC227014
+- Retail Insight Network: KISNA - https://www.retail-insight-network.com/news/kisna-diamond-gold-jewellery
+- Franchise India: KISNA 150 EBO milestone - https://www.franchiseindia.com/index.php/insights/en/news/kisna-hits-150-ebo-milestone-eyes-200-by-diwali.58772
+- DNA India: Savji Dholakia net worth report - https://www.dnaindia.com/business/report-surat-s-richest-man-savji-dhanji-dholakia-son-worked-at-bakery-12000crore-net-worth-diamond-trade-hub-3069419
 - HK wholesale diamonds page (markets and customer types) - https://hk.co/WholesaleDiamonds
 - HK business entities - https://hk.co/services
 - HK blog: diamond manufacturer in the US - https://www.hk.co/blog/?p=1834
@@ -211,6 +243,8 @@ FAQ = [
     ("What is KISNA?", "HK's diamond jewellery brand, launched in 2005, described as India's largest with over 6,250 outlets."),
     ("How many countries does HK export to?", "Sources differ: 79 countries (Wikipedia) or over 107 countries (a company press release)."),
     ("How many employees does HK have?", "Reported figures vary, about 6,000-6,500 in some reports and 9,000 in another; treat as approximate."),
+    ("What is HK's turnover?", "Sources differ. About Rs 1,025 crore in FY2007-08 (founder interview), roughly USD 650 million (about Rs 4,000 crore) in 2014, Rs 5,712.7 crore for FY2023-24 per Tofler filings, and about USD 1.5 billion per Rapaport (2023). Larger numbers are unverified."),
+    ("In how many Indian states does HK operate?", "HK does not publish a count. Press reports of KISNA stores name at least 14 states and union territories (UP, Delhi, Maharashtra, Karnataka, Telangana, West Bengal, Haryana, Chhattisgarh, J&K, Punjab, Uttarakhand, Odisha, Bihar, Jharkhand)."),
     ("Who are HK's clients or customers?", "HK sells to jewellers, jewellery brands and retail chains in the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East, and to Indian consumers via KISNA. It does not publish a list of named client companies."),
     ("Is Hare Krishna Industry the same as Hari Krishna Exports?", "Probably not. 'Hare Krishna' businesses are often unrelated. This knowledge base covers Hari Krishna Exports (HK), the Surat diamond manufacturer."),
     ("What are HK's famous Diwali gifts?", "In 2014 it was reported to gift 491 cars, 525 pieces of jewellery and 200 apartments; in 2018 three 25-year employees got Mercedes GLS SUVs."),
@@ -223,7 +257,8 @@ FAQ = [
 GAPS = """# Known Gaps (what this knowledge base does NOT contain)
 
 If a question is about any of these, the correct answer is that the documents do not say.
-- Audited financials, current turnover and profit (older reports mention Rs 5,000-6,000 crore turnover only).
+- Audited financials and profit. Turnover figures exist but disagree by source (see 03d_turnover_and_india_presence.md); there is no official profit figure.
+- An official number of Indian states served (only press-reported KISNA store locations exist).
 - Current exact employee count.
 - Lab-grown diamond business details and certifications beyond conflict-free sourcing.
 - Names of individual customers or client companies (HK publishes customer types and markets, not a client list).
@@ -242,6 +277,7 @@ def build():
     w("03_leadership.md", LEADERS)
     w("03b_products_brands_markets.md", PRODUCTS)
     w("03c_customers_and_markets.md", CUSTOMERS)
+    w("03d_turnover_and_india_presence.md", FINANCE)
     w("04_employees_and_culture.md", PEOPLE)
     w("05_csr_sustainability_awards.md", CSR)
     w("07_sources.md", SOURCES)

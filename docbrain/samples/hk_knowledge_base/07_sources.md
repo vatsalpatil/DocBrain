@@ -12,6 +12,11 @@ This knowledge base uses public information only.
 - Business Today (2018 Mercedes gift) - https://businesstoday.in/latest/corporate/story/surat-diamond-trader-savji-dholakia-gifts-mercedes-to-employees-109989-2018-09-28
 - Fortune (2016 Diwali gifts) - https://fortune.com/2016/10/28/india-boss-diwali-houses-jewelry-cars
 - YourStory interview with Ghanshyam Dholakia - https://yourstory.com/2008/10/ghanshyam-dholakia-founder-and-md-harikrishna-exports
+- YourStory 2008: Ghanshyam Dholakia interview (FY2007-08 turnover) - https://yourstory.com/2008/10/ghanshyam-dholakia-founder-and-md-harikrishna-exports
+- Tofler: Hari Krishna Exports Pvt Ltd (filing-based revenue) - https://www.tofler.in/hari-krishna-exports-private-limited/company/U36912MH2012PTC227014
+- Retail Insight Network: KISNA - https://www.retail-insight-network.com/news/kisna-diamond-gold-jewellery
+- Franchise India: KISNA 150 EBO milestone - https://www.franchiseindia.com/index.php/insights/en/news/kisna-hits-150-ebo-milestone-eyes-200-by-diwali.58772
+- DNA India: Savji Dholakia net worth report - https://www.dnaindia.com/business/report-surat-s-richest-man-savji-dhanji-dholakia-son-worked-at-bakery-12000crore-net-worth-diamond-trade-hub-3069419
 - HK wholesale diamonds page (markets and customer types) - https://hk.co/WholesaleDiamonds
 - HK business entities - https://hk.co/services
 - HK blog: diamond manufacturer in the US - https://www.hk.co/blog/?p=1834

@@ -21,6 +21,12 @@ A: Sources differ: 79 countries (Wikipedia) or over 107 countries (a company pre
 **Q: How many employees does HK have?**
 A: Reported figures vary, about 6,000-6,500 in some reports and 9,000 in another; treat as approximate.
 
+**Q: What is HK's turnover?**
+A: Sources differ. About Rs 1,025 crore in FY2007-08 (founder interview), roughly USD 650 million (about Rs 4,000 crore) in 2014, Rs 5,712.7 crore for FY2023-24 per Tofler filings, and about USD 1.5 billion per Rapaport (2023). Larger numbers are unverified.
+
+**Q: In how many Indian states does HK operate?**
+A: HK does not publish a count. Press reports of KISNA stores name at least 14 states and union territories (UP, Delhi, Maharashtra, Karnataka, Telangana, West Bengal, Haryana, Chhattisgarh, J&K, Punjab, Uttarakhand, Odisha, Bihar, Jharkhand).
+
 **Q: Who are HK's clients or customers?**
 A: HK sells to jewellers, jewellery brands and retail chains in the USA, Hong Kong, the UK, Europe, Israel, Belgium, the UAE, Australia and the Far East, and to Indian consumers via KISNA. It does not publish a list of named client companies.
 
@@ -45,7 +51,8 @@ A: A disputed claim about how the gifts are funded and a 2017 allegation of abou
 # Known Gaps (what this knowledge base does NOT contain)
 
 If a question is about any of these, the correct answer is that the documents do not say.
-- Audited financials, current turnover and profit (older reports mention Rs 5,000-6,000 crore turnover only).
+- Audited financials and profit. Turnover figures exist but disagree by source (see 03d_turnover_and_india_presence.md); there is no official profit figure.
+- An official number of Indian states served (only press-reported KISNA store locations exist).
 - Current exact employee count.
 - Lab-grown diamond business details and certifications beyond conflict-free sourcing.
 - Names of individual customers or client companies (HK publishes customer types and markets, not a client list).

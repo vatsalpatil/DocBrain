@@ -12,7 +12,7 @@ import shutil
 
 from fastapi import Form, Request
 
-from . import ai, export, insights, parsers, preview, router, settings, store
+from . import ai, export, insights, live_stt, parsers, preview, router, settings, store
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -370,6 +370,13 @@ def export_file(body: ExportIn):
                     headers={"Content-Disposition": f'attachment; filename="{name}.{body.format}"'})
 
 
+@app.post("/api/transcribe/warmup")
+def transcribe_warmup():
+    """Called when the mic is tapped so the speech model is already loaded when the first chunk arrives."""
+    live_stt.warm_up()
+    return {"ok": True}
+
+
 @app.post("/api/transcribe")
 def transcribe(file: UploadFile = File(...)):
     """Speech-to-text for the chat microphone (not stored). Accepts browser recordings (webm/ogg/mp4/wav)."""
@@ -380,7 +387,7 @@ def transcribe(file: UploadFile = File(...)):
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as t:
         t.write(data)
     try:
-        return {"text": parsers._media(t.name).strip()}
+        return {"text": live_stt.transcribe(t.name).strip()}
     except Exception as e:
         raise HTTPException(422, f"Could not read the recording: {e}")
     finally:

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { transcribe } from '@/api'
+import { transcribe, warmupSTT } from '@/api'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Phase = 'idle' | 'listening' | 'finishing'
@@ -44,7 +44,7 @@ export function useDictation(onText: (text: string) => void) {
   const startWhisper = useCallback(() => {
     const x = s.current
     if (!x.stream) return
-    x.engine = 'whisper'; setEngine('whisper')
+    x.engine = 'whisper'; setEngine('whisper'); void warmupSTT()
     const mr = new MediaRecorder(x.stream)
     x.mr = mr; x.chunks = []
     mr.ondataavailable = (e) => e.data.size && x.chunks.push(e.data)
@@ -107,7 +107,8 @@ export function useDictation(onText: (text: string) => void) {
     if (x.mr && x.mr.state !== 'inactive') {
       setPhase('finishing')
       await new Promise<void>((res) => { x.mr!.onstop = () => res(); x.mr!.stop() })
-      await sendWhisper(true)
+      // never hang: wait for the last transcription for a few seconds at most (the text so far is already in the box)
+      await Promise.race([sendWhisper(true), new Promise((res) => window.setTimeout(res, 6000))])
     }
     cleanup()
   }, [cleanup, sendWhisper])
@@ -116,5 +117,8 @@ export function useDictation(onText: (text: string) => void) {
   /** Stop without delivering any more text (used when the message is sent mid-dictation). */
   const cancel = useCallback(() => { s.current.muted = true; s.current.running = false; try { s.current.rec?.abort?.() } catch { /* ignore */ } cleanup() }, [cleanup])
 
-  return { phase, active: phase !== 'idle', engine, seconds, error, analyser, start, stop, cancel }
+  /** While "finishing": stop waiting and keep the text that is already there. */
+  const skip = useCallback(() => { s.current.muted = true; cleanup() }, [cleanup])
+
+  return { phase, active: phase !== 'idle', engine, seconds, error, analyser, start, stop, cancel, skip }
 }
