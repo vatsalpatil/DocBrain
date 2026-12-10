@@ -667,14 +667,17 @@ def test_followup_uses_previous_question_for_retrieval(client, tmp_path, monkeyp
     assert ev[0]["sources"] == ["co.txt"]
 
 
-def test_no_match_says_so_without_calling_ai_and_lists_topics(client, tmp_path, monkeypatch):
+def test_general_question_without_matching_files_is_answered_by_the_model_uncited(client, tmp_path, monkeypatch):
     from app import ai
     p = tmp_path / "co.txt"; p.write_text("Hari Krishna Exports makes diamonds."); up(client, p)
     add(client, "sk-or-working-0002")
-    monkeypatch.setattr(ai.httpx, "stream", lambda *a, **k: (_ for _ in ()).throw(AssertionError("AI must not be called")))
+    seen = {}
+    def fake(*a, **k):
+        seen["body"] = k.get("json"); return _fake_stream({"sk-or-working-0002": ["Paris will be mild tomorrow."]})(*a, **k)
+    monkeypatch.setattr(ai.httpx, "stream", fake)
     ev = _ask(client, "weather in Paris tomorrow")
-    text = "".join(e.get("text", "") for e in ev)
-    assert "couldn't find" in text and "co.txt" in text and ev[-1]["cited"] == []
+    assert "Paris will be mild" in "".join(e.get("text", "") for e in ev) and ev[-1]["cited"] == []
+    assert "no matching passages" in seen["body"]["messages"][-1]["content"] and "IGNORE the excerpts" in seen["body"]["messages"][0]["content"]
 
 
 def test_done_event_lists_only_cited_sources(client, tmp_path, monkeypatch):

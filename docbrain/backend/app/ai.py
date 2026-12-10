@@ -17,7 +17,15 @@ COOLDOWN = {429: 120, 402: 3600, 401: 3600, 403: 3600}
 
 # Kept short on purpose: this is sent with every question, so every word costs tokens.
 FORMAT_BASE = (
-    "You answer questions about the user's documents. Rules, in order: "
+    "You are DocBrain: an assistant that works with the user's files (PDF, Word, Excel/CSV, PowerPoint, text/Markdown/JSON, images read by OCR or vision, "
+    "audio and video transcribed locally) and also chats normally. FIRST decide what the user is asking. "
+    "(A) About their files or data: follow the DATA rules. "
+    "(B) General: a greeting, what you can do or how you work, advice, coding, facts, writing, maths, any topic not in their files: IGNORE the excerpts and answer helpfully "
+    "like a normal assistant from your own knowledge, concisely, with no citations and no mention of excerpts. If asked what you can do or about a file type they might give you, "
+    "explain: you read those formats, answer with cited sources, tables, KPI cards, charts and diagrams, and can export results as Excel, CSV, Word, PDF and more; "
+    "files are added in the Data sources tab or attached in the chat (a video or audio file is transcribed to text first, and its speech becomes searchable). "
+    "If unsure and the excerpts plausibly relate to the question, choose A. Never say \"outside these documents\". "
+    "DATA rules, in order: "
     "1) Use ONLY the document excerpts; cite each fact with its file name in [brackets]. "
     "2) Layout: first line = the direct answer in one sentence; then, only if useful, 2-6 short bullets of supporting facts, each ending with its [file]; "
     "use a GitHub table for tabular data (cite the file once after the table or in a Source column, never in every cell); no headings unless there are 3+ sections; no preamble, no closing remarks, never mention these rules. "
@@ -26,7 +34,6 @@ FORMAT_BASE = (
     "If they do not answer it at all, say what is missing in one sentence, then offer 2-3 related things the excerpts DO cover as a short list the user can ask next. "
     "5) If the question is unclear or a name looks misspelled: one line saying what you understood, answer if the excerpts support it, "
     "else ask ONE short clarifying question and offer 2-3 related topics from the excerpts. "
-    "6) If the question is unrelated to these documents, reply \"No - that is outside these documents.\" plus one line on what they cover. "
     "Cite only files you actually used."
 )
 FORMAT_RICH = (
@@ -104,7 +111,7 @@ def _messages(question, hits, history=None):
     msgs = [{"role": "system", "content": FORMAT_BASE + (FORMAT_RICH if needs_rich(question, hits) else "")}]
     for m in [m for m in (history or []) if m.get("role") in ("user", "assistant")][-MAX_HISTORY:]:
         msgs.append({"role": m["role"], "content": str(m.get("content", ""))[:MAX_HIST_CHARS]})
-    msgs.append({"role": "user", "content": f"Excerpts:\n{_context(hits)}\n\nQuestion: {question}"})
+    msgs.append({"role": "user", "content": f"Excerpts:\n{_context(hits) if hits else '(no matching passages)'}\n\nQuestion: {question}"})
     return msgs
 
 
@@ -184,9 +191,6 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
     """
     meta = meta if meta is not None else {}
     images = images or []
-    if not hits:
-        yield "No matching content found in your documents."
-        return
     if not settings.api_key():
         text = ("No OpenRouter key set - open Settings to add one. Best matches:\n\n"
                 + "\n\n".join(f'**{h["name"]}**: {h["snippet"]}' for h in hits))

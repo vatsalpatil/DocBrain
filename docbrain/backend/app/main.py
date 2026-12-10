@@ -360,6 +360,8 @@ def ask_stream(body: Ask):
         yield step("Understanding your question", ("Key words: " + ", ".join(terms[:8]) if terms else "No specific key words") + (f". Fixed spelling: {', '.join(f'{a} \u2192 {b}' for a, b in fx.items())}" if fx else ""))
         n_docs = len([d for d in store.list_docs() if scope is None or d["id"] in scope])
         yield step("Searching your documents", f"{n_docs} file{'s' if n_docs != 1 else ''}" + (" (all documents)" if scope is None else " in the scope you chose"))
+        if not hits:
+            yield step("No matching passages", "Nothing in your files matches, so I will answer as a general assistant")
         if hits:
             by: dict = {}
             for h in hits:
@@ -367,12 +369,6 @@ def ask_stream(body: Ask):
             yield step("Reading the best matches", ", ".join(f"{n} ({c} part{'s' if c > 1 else ''})" for n, c in by.items()))
             yield step("Writing the answer", "Numbers, tables and charts are built only from what these files say")
         meta: dict = {}
-        if not hits:  # nothing relevant: say so plainly and point to what IS here (no AI call, no tokens)
-            names = [d["name"] for d in store.list_docs() if scope is None or d["id"] in scope][:6]
-            msg = "I couldn't find anything about that in the selected documents." + (f" They cover: {', '.join(names)}. Try rephrasing, or ask about one of those." if names else " Add some files first.")
-            yield ev({"type": "token", "text": msg})
-            yield ev({"type": "done", "model": None, "reason": None, "key": None, "tokens": 0, "switched": 0, "skipped": 0, "images": 0, "cited": []})
-            return
         try:
             text = ""
             for piece in ai.stream_answer(asked, hits, body.history, meta, images):
