@@ -1,4 +1,4 @@
-import { LayoutDashboard, Menu, MessageSquare, Settings } from 'lucide-react'
+import { LayoutDashboard, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { listDocs, listFolders, upload, type Doc, type Folder } from '@/api'
 import { Chat } from '@/components/Chat'
@@ -19,6 +19,19 @@ export default function App() {
   const [dragging, setDragging] = useState(false)
   const [notes, setNotes] = useState<{ id: number; text: string; bad?: boolean }[]>([])
   const [menu, setMenu] = useState(false)
+  const [sw, setSw] = useState(() => Math.min(520, Math.max(200, Number(localStorage.getItem('sidebarW')) || 288)))
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebarCollapsed') === '1')
+  useEffect(() => { localStorage.setItem('sidebarW', String(sw)) }, [sw])
+  useEffect(() => { localStorage.setItem('sidebarCollapsed', collapsed ? '1' : '0') }, [collapsed])
+  const clampW = (n: number) => Math.min(520, Math.max(200, n))
+  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    const x0 = e.clientX, w0 = sw
+    const move = (m: PointerEvent) => setSw(clampW(w0 + m.clientX - x0))
+    const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); document.body.style.cursor = ''; document.body.style.userSelect = '' }
+    document.body.style.cursor = 'col-resize'; document.body.style.userSelect = 'none'
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
   const [viewing, setViewing] = useState<number | null>(null)
   const [pending, setPending] = useState<string | null>(null)
 
@@ -49,8 +62,14 @@ export default function App() {
   return (
     <div className="flex h-screen">
       {menu && <div className="fixed inset-0 z-20 bg-black/50 md:hidden" onClick={() => setMenu(false)} />}
-      <div className={cn('fixed inset-y-0 left-0 z-30 transition-transform md:static md:translate-x-0', menu ? 'translate-x-0' : '-translate-x-full')}>
+      <div style={{ ['--sw' as string]: `${collapsed ? 0 : sw}px` }}
+        className={cn('fixed inset-y-0 left-0 z-30 w-72 max-w-[85vw] transition-transform md:relative md:w-[var(--sw)] md:max-w-none md:translate-x-0 md:shrink-0', menu ? 'translate-x-0' : '-translate-x-full', collapsed && 'md:overflow-hidden')}>
         <Sidebar docs={docs} folders={folders} selected={selected} folder={folder} onSelect={(i) => { setSelected(i); setMenu(false) }} onView={setViewing} onFolder={(f) => { setFolder(f); setMenu(false) }} onChange={refresh} />
+        {!collapsed && (
+          <div role="separator" aria-orientation="vertical" aria-label="Resize sidebar (double-click to reset)" tabIndex={0} onPointerDown={startDrag}
+            onDoubleClick={() => setSw(288)} onKeyDown={(e) => { if (e.key === 'ArrowLeft') setSw((w) => clampW(w - 16)); if (e.key === 'ArrowRight') setSw((w) => clampW(w + 16)) }}
+            className="absolute inset-y-0 -right-1 z-10 hidden w-2 cursor-col-resize hover:bg-primary/40 focus:bg-primary/60 focus:outline-none md:block" />
+        )}
       </div>
       <main className="relative flex min-w-0 flex-1 flex-col gap-4 overflow-hidden p-3 sm:p-6"
         onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }}
@@ -61,6 +80,7 @@ export default function App() {
           {notes.map((n) => <p key={n.id} className={cn('glass rounded-lg border px-3 py-2 text-sm', n.bad ? 'border-red-500/50 text-red-300' : 'border-border')}>{n.text}</p>)}
         </div>
         <div className="flex flex-wrap items-center gap-1">
+          <button aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} title={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed((c) => !c)} className="hidden size-8 place-items-center rounded-md hover:bg-muted md:grid">{collapsed ? <PanelLeftOpen className="size-5" /> : <PanelLeftClose className="size-5" />}</button>
           <button aria-label="Open files menu" onClick={() => setMenu(true)} className="grid size-8 place-items-center rounded-md hover:bg-muted md:hidden"><Menu className="size-5" /></button>
           {tabBtn('dashboard', 'Dashboard', <LayoutDashboard className="size-4" />)}
           {tabBtn('chat', 'Chat', <MessageSquare className="size-4" />)}
