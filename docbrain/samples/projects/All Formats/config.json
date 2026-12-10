@@ -1,0 +1,7 @@
+{
+  "warehouse": "Surat",
+  "stock": {
+    "diamonds": 1200,
+    "gold_chains": 340
+  }
+}

@@ -1,0 +1,4 @@
+Interview notes - Neha Joshi
+Strong on retrieval augmented generation and evaluation.
+Weaker on frontend. Recommended: offer with a 3 month review.
+Action: send offer letter by Friday.

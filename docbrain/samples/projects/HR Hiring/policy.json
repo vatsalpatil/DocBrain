@@ -1,0 +1,9 @@
+{
+  "probation_months": 3,
+  "notice_period_days": 30,
+  "leave": {
+    "casual": 12,
+    "sick": 8,
+    "earned": 15
+  }
+}

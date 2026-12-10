@@ -1,0 +1,4 @@
+question,answer,marks
+What keyword means no return value?,void,1
+Where is a function declared before use?,prototype,2
+What does return do?,ends the function and gives back a value,2
