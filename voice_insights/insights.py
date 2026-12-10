@@ -39,7 +39,25 @@ def llm(text: str) -> dict:
     return out
 
 
+def ollama(text: str) -> dict:
+    """Free, local LLM via Ollama's HTTP API (no key, no cost)."""
+    import urllib.request
+
+    body = json.dumps({"model": os.getenv("OLLAMA_MODEL", "llama3.2"), "stream": False, "format": "json",
+                       "prompt": 'Return JSON {"summary":str,"keywords":[str],"action_items":[str]} for:
+' + text}).encode()
+    req = urllib.request.Request("http://localhost:11434/api/generate", body, {"Content-Type": "application/json"})
+    out = json.loads(json.loads(urllib.request.urlopen(req, timeout=60).read())["response"])
+    out["backend"] = "ollama"
+    return out
+
+
 def analyse(text: str) -> dict:
+    if os.getenv("USE_OLLAMA"):
+        try:
+            return ollama(text)
+        except Exception:
+            pass
     if os.getenv("ANTHROPIC_API_KEY"):
         try:
             return llm(text)

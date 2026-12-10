@@ -50,3 +50,11 @@ def test_cli(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     assert main([_wav(tmp_path, "Please send the invoice.")]) == 0
     assert "invoice" in capsys.readouterr().out
+
+
+def test_ollama_backend(tmp_path, monkeypatch):
+    import io, urllib.request
+    resp = io.BytesIO(b'{"response": "{\\"summary\\":\\"s\\",\\"keywords\\":[],\\"action_items\\":[]}"}')
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: resp)
+    monkeypatch.setenv("USE_OLLAMA", "1")
+    assert workflow.run(_wav(tmp_path, "hi"))["backend"] == "ollama"

@@ -6,7 +6,7 @@ Live-style pipeline that combines several AI platforms, each doing what it is be
 |---|---|---|
 | Voice capture | `sounddevice` mic / WAV | file input |
 | Speech-to-text | local Whisper (`faster-whisper`) | `.txt` sidecar |
-| Insights | Claude API (summary, keywords, action items) | rule-based extractor |
+| Insights | Ollama (free, local) or Claude API | rule-based extractor |
 | Voice delivery | `pyttsx3` TTS | skipped |
 
 Each stage is isolated and degrades gracefully, reflecting each platform's limits
@@ -15,7 +15,8 @@ Each stage is isolated and degrades gracefully, reflecting each platform's limit
 ## Run
 ```
 pip install -r requirements.txt
-set ANTHROPIC_API_KEY=...        # optional
+set USE_OLLAMA=1              # free local LLM (needs Ollama running)
+set ANTHROPIC_API_KEY=...        # optional paid alternative
 python -m voice_insights --record 10 --talk
 python -m voice_insights memo.wav
 pytest
