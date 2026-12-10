@@ -44,8 +44,7 @@ def ollama(text: str) -> dict:
     import urllib.request
 
     body = json.dumps({"model": os.getenv("OLLAMA_MODEL", "llama3.2"), "stream": False, "format": "json",
-                       "prompt": 'Return JSON {"summary":str,"keywords":[str],"action_items":[str]} for:
-' + text}).encode()
+                       "prompt": 'Return JSON {"summary":str,"keywords":[str],"action_items":[str]} for:\n' + text}).encode()
     req = urllib.request.Request("http://localhost:11434/api/generate", body, {"Content-Type": "application/json"})
     out = json.loads(json.loads(urllib.request.urlopen(req, timeout=60).read())["response"])
     out["backend"] = "ollama"
