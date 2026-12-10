@@ -91,17 +91,19 @@ export function Rich({ children }: { children: string }) {
   return <Markdown remarkPlugins={[remarkGfm]} components={components}>{children}</Markdown>
 }
 
-/** Download-as menu for a whole answer. */
-export function ExportBar({ content }: { content: string }) {
+/** Download card for an answer, shown only when the question asked for a file. */
+export function ExportBar({ content, formats }: { content: string; formats: string[] }) {
   const [busy, setBusy] = useState('')
-  const hasTable = /\n\s*\|?\s*:?-{2,}/.test(content)
-  const go = async (fmt: string) => { setBusy(fmt); try { await downloadExport(fmt, content, 'docbrain-answer') } finally { setBusy('') } }
+  const [err, setErr] = useState('')
+  const go = async (fmt: string) => { setBusy(fmt); setErr(''); try { await downloadExport(fmt, content, 'docbrain-' + fmt) } catch (e) { setErr((e as Error).message) } finally { setBusy('') } }
   return (
-    <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-      <FileDown className="size-3.5" />
-      {['docx', 'pptx', 'pdf', 'md', 'txt', ...(hasTable ? ['xlsx', 'csv'] : [])].map((f) => (
-        <button key={f} disabled={!!busy} onClick={() => go(f)} className="rounded-full border border-border px-2 py-0.5 uppercase hover:border-primary hover:text-foreground disabled:opacity-50">{busy === f ? '…' : f}</button>
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-xs">
+      <FileDown className="size-4 text-accent" />
+      <span className="text-foreground">Your file is ready. Download as</span>
+      {formats.map((f) => (
+        <button key={f} disabled={!!busy} onClick={() => go(f)} className="rounded-full border border-border bg-card px-3 py-1 font-medium uppercase hover:border-primary disabled:opacity-50">{busy === f ? '…' : f}</button>
       ))}
+      {err && <span role="alert" className="text-red-400">{err}</span>}
     </div>
   )
 }

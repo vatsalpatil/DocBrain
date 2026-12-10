@@ -1,3 +1,4 @@
+import { wantedFormats } from '@/lib/exportIntent'
 import { parseCommand, runCommand } from '@/lib/organize'
 import { ScopePicker } from '@/components/ScopePicker'
 import { ArrowUp, Copy, Loader2, Mic, Paperclip, Sparkles, Square, User } from 'lucide-react'
@@ -121,10 +122,10 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
                     {m.model && <span className="text-muted-foreground" title={m.reason ?? ''}>· {m.model}{m.reason ? ` (${m.reason})` : ''}{m.skipped ? ` · tried ${m.skipped} other model${m.skipped > 1 ? 's' : ''} first` : ''}{m.images ? ` · ${m.images} image${m.images > 1 ? 's' : ''} sent` : ''}{m.key ? ` · key: ${m.key}` : ''}{m.tokens ? ` · ${m.tokens.toLocaleString()} tokens` : ''}{m.switched ? ` · switched keys ${m.switched}×` : ''}</span>}
                   </div>
                 )}
+                {!!m.text && !m.error && !(busy && last) && (() => { const f = wantedFormats(msgs[i - 1]?.text ?? ''); return f ? <ExportBar content={m.text} formats={f} /> : null })()}
                 {!!m.text && !(busy && last) && (
                   <div className="flex flex-wrap items-center gap-3">
                     <button aria-label="Copy answer" onClick={() => navigator.clipboard?.writeText(m.text)} className="text-muted-foreground hover:text-foreground"><Copy className="size-3.5" /></button>
-                    {!m.error && <ExportBar content={m.text} />}
                   </div>
                 )}
               </div>
