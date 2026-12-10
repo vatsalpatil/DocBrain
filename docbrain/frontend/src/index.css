@@ -67,3 +67,11 @@ html[data-mode="light"] .orb { opacity: .06; }
 @keyframes drift-c { from { translate: 0 0; scale: .95; } to { translate: 20vw -20vh; scale: 1.35; } }
 /* Motion is on by default (it is slow and has no flashing); Settings > Appearance can switch it off */
 html[data-ambient="off"] .ambient-stage, html[data-ambient="off"] .orb { animation: none; }
+
+/* Scrollbars follow the theme */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--color-primary) 45%, transparent) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--color-primary) 40%, transparent); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--color-primary) 70%, transparent); background-clip: content-box; }
+::-webkit-scrollbar-corner { background: transparent; }

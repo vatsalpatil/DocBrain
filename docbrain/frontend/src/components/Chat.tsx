@@ -102,8 +102,9 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
   }
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-3xl flex-col">
-      <div className="flex-1 space-y-6 overflow-auto py-4" aria-live="polite">
+    <div className="flex h-full w-full flex-col">
+      <div className="flex-1 overflow-auto px-3 [scrollbar-gutter:stable] sm:px-6" aria-live="polite">
+       <div className="mx-auto max-w-3xl space-y-6 py-4">
         {!msgs.length && (
           <div className="flex flex-col items-center gap-4 pt-16 text-center">
             <div className="grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-primary to-accent"><Sparkles className="size-6 text-white" /></div>
@@ -151,7 +152,9 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
           )
         })}
         <div ref={end} />
+       </div>
       </div>
+      <div className="mx-auto w-full max-w-3xl pb-3 pl-3 pr-[calc(0.75rem+10px)] sm:pb-6 sm:pl-6 sm:pr-[calc(1.5rem+10px)]">
       <ScopePicker docs={docs} folders={folders} scope={scope} onChange={onScope} />
       {dict.error && <p role="alert" className="mb-1 text-xs text-red-400">{dict.error}</p>}
       {dict.active && (
@@ -184,6 +187,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
           <button type="submit" aria-label="Send" disabled={!q.trim()} className="grid size-9 place-items-center rounded-xl bg-primary text-white disabled:opacity-40"><ArrowUp className="size-4" /></button>
         )}
       </form>
+      </div>
     </div>
   )
 }

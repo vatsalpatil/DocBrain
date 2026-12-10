@@ -113,7 +113,7 @@ export default function App() {
           )}
           {tabBtn('settings', 'Settings', <Settings className="size-4" />)}
         </div>
-        <div className="min-h-0 flex-1 overflow-auto">
+        <div className={cn('-mx-3 -mb-3 min-h-0 flex-1 sm:-mx-6 sm:-mb-6', tab === 'chat' ? 'overflow-hidden' : 'overflow-auto px-3 pb-3 sm:px-6 sm:pb-6')}>
           {tab === 'settings' ? <SettingsPage />
             : tab === 'flow' ? <HowItWorks onGo={setTab} />
             : tab === 'data' ? <DataSources docs={docs} folders={folders} folder={folder} selected={selected} onFolder={setFolder} onSelect={setSelected} onView={setViewing} onChange={refresh} onFiles={(f) => addFiles(f)} onAsk={ask} />
