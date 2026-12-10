@@ -8,8 +8,8 @@ SQLite (FTS5 full-text search). Then you can chat with it, see the steps it take
 You need **Python 3.10+** and **Node.js 20+**. Nothing else.
 
 ```
-git clone https://github.com/vatsalpatil/voice-insights-ai-workflow.git
-cd voice-insights-ai-workflow/docbrain
+git clone https://github.com/vatsalpatil/DocBrain.git
+cd DocBrain/docbrain
 python run.py
 ```
 

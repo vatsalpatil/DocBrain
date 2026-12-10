@@ -19,8 +19,8 @@ Optional: a free OpenRouter key for written AI answers (step 5), `ffmpeg` for au
 ## 2. Get the code and start it
 
 ```
-git clone https://github.com/vatsalpatil/voice-insights-ai-workflow.git
-cd voice-insights-ai-workflow/docbrain
+git clone https://github.com/vatsalpatil/DocBrain.git
+cd DocBrain/docbrain
 python run.py
 ```
 

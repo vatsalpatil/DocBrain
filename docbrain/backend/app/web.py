@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 
 import httpx
 
-UA = "Mozilla/5.0 (compatible; DocBrain/1.0; +https://github.com/vatsalpatil/voice-insights-ai-workflow)"
+UA = "Mozilla/5.0 (compatible; DocBrain/1.0; +https://github.com/vatsalpatil/DocBrain)"
 # "search the web", "look it up online", "google it", "on the internet", "web search", "latest news"
 INTENT = re.compile(r"\b(?:search|look\s*(?:it\s*)?up|google|find|check|browse)\b[^.?!]{0,30}\b(?:web|online|internet|google)\b|\b(?:on|from|using)\s+(?:the\s+)?(?:web|internet)\b|\bweb\s*search\b|\bsearch\s+online\b|\bgoogle\s+(?:it|this|that)\b|\blatest\s+news\b", re.I)
 STRIP = re.compile(r"\b(?:please\s+)?(?:search|look\s*(?:it\s*)?up|google|find|check|browse)\b[^.?!]{0,12}?\b(?:the\s+)?(?:web|online|internet|google)\b(?:\s+(?:for|about|on))?|\b(?:on|from|using)\s+(?:the\s+)?(?:web|internet)\b|\bweb\s*search\b", re.I)
