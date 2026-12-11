@@ -272,6 +272,39 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
     raise last or NoKeys()
 
 
+def complete(system: str, user: str, max_tokens: int = 1200, meta: dict | None = None) -> str:
+    """One non-streaming reply for small jobs (translation, tidying a transcript, summaries). Same key pool and model failover as the chat.
+    Returns "" when no key is set or no model could answer, so callers can fall back."""
+    if not settings.api_key():
+        return ""
+    meta = meta if meta is not None else {}
+    msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    for choice in plan_models(user[:400], [], None, [])[:4]:
+        for k in settings.candidates():
+            try:
+                r = httpx.post(URL, timeout=120, headers={"Authorization": f"Bearer {k['key']}"},
+                               json={"model": choice["id"], "messages": msgs, "max_tokens": max_tokens, "temperature": 0, "top_p": 1, "seed": 7, "reasoning": {"effort": "low"}})
+                r.raise_for_status()
+                data = r.json()
+                usage = data.get("usage") or {}
+                settings.record(k["id"], usage.get("prompt_tokens"), usage.get("completion_tokens"))
+                text = re.sub(r"<think>.*?</think>", "", (data["choices"][0]["message"].get("content") or ""), flags=re.S).strip()
+                if text:
+                    meta.update(model=choice["id"], tokens=(usage.get("prompt_tokens") or 0) + (usage.get("completion_tokens") or 0))
+                    return text
+                break  # empty answer: next model
+            except httpx.HTTPStatusError as e:
+                code = e.response.status_code
+                if code in MODEL_FAULT:
+                    break
+                settings.record(k["id"], error=f"HTTP {code}", cooldown=COOLDOWN.get(code, 0))
+                if code not in COOLDOWN:
+                    break
+            except (httpx.TransportError, KeyError, IndexError, ValueError):
+                break
+    return ""
+
+
 def key_status(k: dict) -> dict:
     """Live account info for one key from OpenRouter (limit, remaining credit, usage)."""
     try:

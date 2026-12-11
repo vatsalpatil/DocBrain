@@ -17,6 +17,7 @@ def conn():
     CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(text, doc_id UNINDEXED, tokenize='porter unicode61');
     CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vocab USING fts5vocab(chunks, 'row');
     CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY, topic TEXT, fact TEXT, sources TEXT, origin TEXT, created REAL, used INT DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS voice_reports(doc_id INTEGER PRIMARY KEY, created REAL, json TEXT);
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts REAL, kind TEXT, detail TEXT, tokens INT DEFAULT 0, ms INT DEFAULT 0);
     CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(text, mem_id UNINDEXED, tokenize='porter unicode61');
     """)
@@ -69,6 +70,7 @@ def delete_doc(did: int):
     with conn() as c:
         c.execute("DELETE FROM chunks WHERE doc_id=?", (did,))
         c.execute("DELETE FROM docs WHERE id=?", (did,))
+        c.execute("DELETE FROM voice_reports WHERE doc_id=?", (did,))
 
 
 STOP = set("a an the of in on at to for from by with about and or but if is are was were be been am do does did has have had many much it its this that these those "
@@ -334,3 +336,17 @@ def ev_summary() -> dict:
                "characters": one("SELECT COALESCE(SUM(chars),0) FROM docs"), "memory_notes": one("SELECT COUNT(*) FROM memory"), "events": by}
     out["storage_bytes"] = (os.path.getsize(DB) if os.path.exists(DB) else 0) + _dir_size(upload_dir())
     return out
+
+
+# ---------------- voice reports (tone and language analysis of a saved recording) ----------------
+def voice_save(did: int, report: dict):
+    import json, time
+    with conn() as c:
+        c.execute("INSERT OR REPLACE INTO voice_reports(doc_id, created, json) VALUES(?,?,?)", (did, time.time(), json.dumps(report, ensure_ascii=False)))
+
+
+def voice_get(did: int) -> dict | None:
+    import json
+    with conn() as c:
+        r = c.execute("SELECT json FROM voice_reports WHERE doc_id=?", (did,)).fetchone()
+    return json.loads(r["json"]) if r else None

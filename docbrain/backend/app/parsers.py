@@ -61,18 +61,18 @@ def _json(p):
 
 
 def _media(p):
-    """Audio and video -> text via faster-whisper, in a child process so a native crash cannot kill the server."""
-    import json
-    import subprocess
-    import sys
-    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    r = subprocess.run([sys.executable, "-m", "app.whisper_worker", p], cwd=here, capture_output=True, text=True,
-                       encoding="utf-8", errors="replace", timeout=1800, stdin=subprocess.DEVNULL,
-                       env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    for line in reversed(r.stdout.strip().splitlines()):
-        if line.startswith("{"):
-            return json.loads(line)["text"]
-    raise RuntimeError(f"Transcription failed (exit {r.returncode}): {r.stderr.strip()[-300:] or 'no output'}")
+    """Audio and video -> searchable text, in a persistent child process so a native crash cannot kill the server.
+    The language is detected. English is returned as is; Hindi, Gujarati and the rest keep their own script and get an English translation
+    appended, so a question in English still finds them."""
+    from . import live_stt, voice
+    first = live_stt.batch.run(p, model=os.getenv("WHISPER_MODEL", "base"), timeout=1800)
+    lang, text = first.get("language") or "en", first.get("text", "")
+    if lang == "en" or not text.strip():
+        return text
+    model = os.getenv("WHISPER_MODEL_MULTI", "small")
+    native = voice.fix_script(live_stt.batch.run(p, language=lang, model=model, timeout=1800).get("text", text), lang)
+    english = live_stt.batch.run(p, language=lang, task="translate", model=model, timeout=1800).get("text", "")
+    return f"[{voice.LANG_NAMES.get(lang, lang)} transcript]\n{native}\n\n[English translation]\n{english}"
 
 
 def _image(p):

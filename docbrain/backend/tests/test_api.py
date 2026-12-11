@@ -940,3 +940,123 @@ def test_sign_out_clears_the_session(tmp_path, monkeypatch):
     assert c.get("/api/documents").status_code == 401            # cookie is gone: signed out
     monkeypatch.delenv("DOCBRAIN_PASSWORD")
     assert c.get("/api/whoami").json() == {"auth": False, "user": None}   # local use: no sign-in, so no button
+
+
+# ---------------- voice: Hindi/Gujarati, tone, sentiment ----------------
+def _voiced(f0=220.0, amp=0.2, secs=2.0, vib=0.0):
+    import numpy as np
+    t = np.arange(int(16000 * secs)) / 16000
+    ph = 2 * np.pi * f0 * t + vib * np.sin(2 * np.pi * 5 * t)
+    return (amp * (np.sin(ph) + 0.5 * np.sin(2 * ph) + 0.25 * np.sin(3 * ph)) / 1.75).astype("float32")
+
+
+def test_gujarati_script_conversion_and_language_guard():
+    from app import voice
+    assert voice.dev_to_gujarati("नमस्ते, मैं वत्सल हूँ। १२") == "નમસ્તે, મૈં વત્સલ હૂઁ. ૧૨"
+    assert voice.fix_script("नमस्ते", "gu") == "નમસ્તે"            # Whisper writes Gujarati in Devanagari letters
+    assert voice.fix_script("नमस्ते", "hi") == "नमस्ते"           # Hindi stays Devanagari
+    assert voice.fix_script("હું છું", "gu") == "હું છું"          # already Gujarati: untouched
+
+
+def test_tone_features_and_emotion_labels():
+    import numpy as np
+    from app import voice
+    loud = voice.segment_features(_voiced(300, 0.3, vib=1.5), 8)
+    quiet = voice.segment_features(_voiced(130, 0.02), 3)
+    assert abs(loud["f0_mean"] - 300) < 15 and abs(quiet["f0_mean"] - 130) < 10      # pitch is measured
+    assert loud["rms_db"] > quiet["rms_db"] + 10
+    a_loud, _ = voice.tone_scores({**loud, "rate": 3.4}, [loud])
+    a_quiet, _ = voice.tone_scores({**quiet, "rate": 1.2}, [quiet])
+    assert a_loud > 0.25 and a_quiet < -0.28
+    assert voice.emotion_of(0.6, 0.4)[0] == "Excited" and voice.emotion_of(0.6, -0.5)[0] == "Tense"
+    assert voice.emotion_of(-0.5, -0.4)[0] == "Sad" and voice.emotion_of(-0.5, 0.2)[0] == "Calm" and voice.emotion_of(0.0, 0.0)[0] == "Neutral"
+    assert voice.lexicon_sentiment("this is great and I am very happy") > 0.2 > -0.2 > voice.lexicon_sentiment("this is bad, I am sorry and upset")
+
+
+def _fake_audio(monkeypatch, lang="gu", segs=None):
+    from app import live_stt, voice
+    monkeypatch.setattr(voice, "decode", lambda p: np_concat())
+    segs = segs or [{"start": 0.0, "end": 2.0, "text": "नमस्ते मैं ठीक हूँ"}, {"start": 2.0, "end": 4.0, "text": "यह बहुत बुरा है"}]
+    calls = []
+    def fake(path, language=None, task="transcribe", model=None, **kw):
+        calls.append((language, task, model))
+        if task == "translate":
+            return {"text": "x", "segments": [{"start": 0.0, "end": 2.0, "text": "Hello, I am fine"}, {"start": 2.0, "end": 4.0, "text": "This is very bad"}], "language": lang}
+        return {"text": " ".join(s["text"] for s in segs), "segments": segs, "language": lang, "language_probability": 0.97, "duration": 4.0}
+    monkeypatch.setattr(live_stt, "analyze", fake)
+    return calls
+
+
+def np_concat():
+    import numpy as np
+    return np.concatenate([_voiced(300, 0.3, 2.0, 1.5), _voiced(130, 0.03, 2.0)])
+
+
+def test_voice_report_without_ai_uses_whisper_translation_and_fixes_gujarati_script(client, monkeypatch):
+    from app import settings, voice
+    calls = _fake_audio(monkeypatch, "gu")
+    monkeypatch.setattr(settings, "api_key", lambda: None)
+    r = voice.build_report("x.wav", "clip.wav")
+    assert r["language"] == "gu" and r["language_name"] == "Gujarati" and r["translation_engine"] == "whisper"
+    assert r["segments"][0]["text"] == "નમસ્તે મૈં ઠીક હૂઁ" and r["segments"][0]["en"] == "Hello, I am fine"       # Gujarati script + English
+    assert ("gu", "translate", "small") in calls
+    assert r["segments"][1]["emotion"] in ("Sad", "Calm", "Negative") and r["segments"][0]["emotion"] in ("Excited", "Neutral", "Positive")  # loud vs quiet, happy vs bad
+    assert {"emotion", "arousal", "valence", "confidence"} <= set(r["segments"][0]) and r["stats"]["words_per_minute"] > 0
+    assert "Tone of voice" in voice.report_markdown(r) and "English translation" in voice.report_markdown(r)
+
+
+def test_voice_report_with_ai_polishes_text_and_reports_tone_vs_words(client, monkeypatch):
+    import json as _j
+    from app import ai, settings, voice
+    _fake_audio(monkeypatch, "hi")
+    monkeypatch.setattr(settings, "api_key", lambda: "k")
+    def fake_complete(system, user, max_tokens=1200, meta=None):
+        if "transcript editor" in system:
+            return _j.dumps({"segments": [{"i": 0, "native": "नमस्ते, मैं ठीक हूँ।", "en": "Hello, I am fine.", "sentiment": 0.8}, {"i": 1, "native": "यह बहुत बुरा है।", "en": "This is very bad.", "sentiment": -0.8}]})
+        return _j.dumps({"summary": "A short greeting and a complaint.", "key_points": ["Greeting"], "action_items": ["Fix the problem"], "topics": ["feedback"], "overall_sentiment": "mixed"})
+    monkeypatch.setattr(ai, "complete", fake_complete)
+    r = voice.build_report("x.wav", "clip.wav", language="hi")
+    assert r["translation_engine"] == "ai" and r["segments"][0]["text"] == "नमस्ते, मैं ठीक हूँ।" and r["summary"].startswith("A short greeting")
+    assert r["action_items"] == ["Fix the problem"] and r["overall"]["sentiment"] == "mixed"
+    # segment 2: the words are very negative; the quiet, slow voice agrees, so that is not a mismatch. Segment 1: loud voice and happy words agree too.
+    assert r["mismatches"] == []
+
+
+def test_voice_job_api_saves_recording_to_library_with_report(client, tmp_path, monkeypatch):
+    import time, wave
+    from app import settings
+    _fake_audio(monkeypatch, "hi")
+    monkeypatch.setattr(settings, "api_key", lambda: None)
+    wav = tmp_path / "clip.wav"
+    with wave.open(str(wav), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(b"\x00\x00" * 16000)
+    r = client.post("/api/voice/jobs", files={"file": ("clip.wav", open(wav, "rb"))}, data={"language": "hi", "save": "true"})
+    jid = r.json()["job_id"]
+    for _ in range(100):
+        j = client.get(f"/api/voice/jobs/{jid}").json()
+        if j["status"] != "running":
+            break
+        time.sleep(0.1)
+    assert j["status"] == "done" and j["report"]["language"] == "hi" and j["report"]["doc_id"]
+    did = j["report"]["doc_id"]
+    assert client.get(f"/api/documents/{did}/voice").json()["segments"][0]["en"] == "Hello, I am fine"
+    hit = client.get("/api/search", params={"q": "very bad"}).json()
+    assert hit and hit[0]["name"] == "clip.wav"                                     # the English translation is searchable
+    assert client.post("/api/voice/jobs", files={"file": ("x.txt", b"hi")}).status_code == 415
+    assert client.get("/api/voice/jobs/nope").status_code == 404
+
+
+def test_transcribe_language_param_and_hindi_question_over_english_documents(client, tmp_path, monkeypatch):
+    from app import ai, live_stt
+    seen = {}
+    monkeypatch.setattr(live_stt, "transcribe", lambda p, timeout=120, language=None: seen.setdefault("lang", language) and "नमस्ते")
+    out = client.post("/api/transcribe?language=gu", files={"file": ("rec.webm", b"data")}).json()
+    assert seen["lang"] == "gu" and out["text"] == "નમસ્તે"
+    # a Hindi question finds the English document through its translation, and the steps say so
+    p = tmp_path / "co.txt"; p.write_text("The company was founded in 1992 in Surat by Savji Dholakia and his brothers."); up(client, p)
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai, "complete", lambda system, user, max_tokens=1200, meta=None: "When was the company founded?")
+    monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["कंपनी की स्थापना 1992 में हुई थी। [co.txt]"]}))
+    ev = _ask(client, "कंपनी की स्थापना कब हुई?")
+    assert any(e.get("type") == "step" and e["title"] == "Translating your question" for e in ev)
+    assert "co.txt" in ev[0]["sources"]

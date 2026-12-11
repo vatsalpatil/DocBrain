@@ -31,7 +31,7 @@ import shutil
 
 from fastapi import Form, Request
 
-from . import ai, auth, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store, web
+from . import ai, auth, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store, voice, web
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -76,9 +76,9 @@ async def require_password(request: Request, call_next):
     return await call_next(request)
 
 
-def ingest(path: str, name: str, folder_id: int | None = None) -> dict:
+def ingest(path: str, name: str, folder_id: int | None = None, text: str | None = None) -> dict:
     kind = os.path.splitext(name)[1].lower().lstrip(".")
-    text = parsers.extract_text(path)
+    text = text if text is not None else parsers.extract_text(path)
     if not text.strip():
         raise parsers.UnsupportedFile("No readable text found in file")
     did = store.add_doc(name, kind, text, folder_id)
@@ -441,7 +441,11 @@ def ask_stream(body: Ask):
     import json
 
     scope = _scope(body.folder_id, body.doc_id, body.folder_ids, body.doc_ids)
-    query = _retrieval_query(body.question, body.history)
+    # A question in Hindi or Gujarati over English documents: search with an English translation of it as well as the original words.
+    script = "hi" if re.search(r"[\u0900-\u097F]", body.question) else "gu" if re.search(r"[\u0A80-\u0AFF]", body.question) else None
+    q_en = ai.complete("Translate the user's question into English. Reply with the translation only, nothing else.", body.question, max_tokens=150) if script and settings.api_key() else ""
+    q_en = q_en.strip().strip('"')[:300]
+    query = _retrieval_query(f"{q_en} {body.question}" if q_en else body.question, body.history)
     hits = store.search(query, 5, scope) or (store.sample(scope, 4) if scope else [])  # explicit choice of files = use them even without a word match
     fixes = store.understand(query)[1]
     asked = body.question + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
@@ -470,6 +474,8 @@ def ask_stream(body: Ask):
         yield ev({"type": "sources", "sources": sorted({h["name"] for h in hits})})
         step = lambda title, detail="": ev({"type": "step", "title": title, "detail": detail})
         terms, fx = store.understand(query)
+        if q_en:
+            yield step("Translating your question", f"{voice.LANG_NAMES.get(script, script)} to English: {q_en}")
         yield step("Understanding your question", ("Key words: " + ", ".join(terms[:8]) if terms else "No specific key words") + (f". Fixed spelling: {', '.join(f'{a} \u2192 {b}' for a, b in fx.items())}" if fx else ""))
         n_docs = len([d for d in store.list_docs() if scope is None or d["id"] in scope])
         yield step("Searching your documents", f"{n_docs} file{'s' if n_docs != 1 else ''}" + (" (all documents)" if scope is None else " in the scope you chose"))
@@ -520,6 +526,65 @@ def export_file(body: ExportIn):
                     headers={"Content-Disposition": f'attachment; filename="{name}.{body.format}"'})
 
 
+AUDIO_VIDEO = {"mp3", "wav", "m4a", "ogg", "webm", "flac", "aac", "mp4", "mov", "mkv", "avi"}
+
+
+@app.post("/api/voice/jobs")
+def voice_start(file: UploadFile | None = File(None), doc_id: int | None = Form(None), language: str = Form("auto"), accuracy: str = Form("fast"),
+                translate: bool = Form(True), save: bool = Form(True), folder_id: int | None = Form(None)):
+    """Analyse a recording (an upload, or one already in the library): transcript in its own language, English translation, tone of voice, emotion
+    and sentiment, summary. Runs in the background; poll GET /api/voice/jobs/{id}."""
+    lang = language if language == "auto" or (language.isalpha() and len(language) <= 3) else "auto"
+    acc = "accurate" if accuracy == "accurate" else "fast"
+    if doc_id is not None:
+        d = store.get_doc(doc_id)
+        path = store.original_path(doc_id, d["kind"]) if d else ""
+        if not d or d["kind"] not in AUDIO_VIDEO or not os.path.exists(path):
+            raise HTTPException(404, "That file is not an audio or video recording in the library.")
+        if settings.tracking_on():
+            store.ev_add("voice", d["name"])
+        return {"job_id": voice.start_job(path, d["name"], language=lang, accuracy=acc, translate=translate,
+                                          on_done=lambda rep: (store.voice_save(doc_id, rep), {**rep, "doc_id": doc_id})[1])}
+    if file is None:
+        raise HTTPException(422, "Send a recording or a doc_id.")
+    ext = os.path.splitext(file.filename or "")[1].lower() or ".webm"
+    if ext.lstrip(".") not in AUDIO_VIDEO:
+        raise HTTPException(415, "Please send an audio or video file (mp3, wav, m4a, webm, mp4...).")
+    data = file.file.read(MAX_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_MB * 1024 * 1024:
+        raise HTTPException(413, f"Recording too large (limit {MAX_MB} MB)")
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as t:
+        t.write(data)
+    name = file.filename or f"recording{ext}"
+    if settings.tracking_on():
+        store.ev_add("voice", name)
+
+    def done(rep: dict) -> dict:
+        if save:   # keep it in the library: searchable text (transcript, translation, tone) plus the original audio
+            fid = folder_id if folder_id is not None and store.folder_exists(folder_id) else None
+            info = ingest(t.name, name, fid, text=voice.report_markdown(rep))
+            store.voice_save(info["id"], rep)
+            rep = {**rep, "doc_id": info["id"]}
+        return rep
+    return {"job_id": voice.start_job(t.name, name, language=lang, accuracy=acc, translate=translate, on_done=done, cleanup=t.name)}
+
+
+@app.get("/api/voice/jobs/{job_id}")
+def voice_status(job_id: str):
+    j = voice.JOBS.get(job_id)
+    if not j:
+        raise HTTPException(404, "Unknown or expired job.")
+    return {k: v for k, v in j.items() if k not in ("created",)}
+
+
+@app.get("/api/documents/{doc_id}/voice")
+def voice_report(doc_id: int):
+    r = store.voice_get(doc_id)
+    if not r:
+        raise HTTPException(404, "No voice analysis for this file yet.")
+    return r
+
+
 @app.post("/api/transcribe/warmup")
 def transcribe_warmup():
     """Called when the mic is tapped so the speech model is already loaded when the first chunk arrives."""
@@ -528,8 +593,9 @@ def transcribe_warmup():
 
 
 @app.post("/api/transcribe")
-def transcribe(file: UploadFile = File(...)):
-    """Speech-to-text for the chat microphone (not stored). Accepts browser recordings (webm/ogg/mp4/wav)."""
+def transcribe(file: UploadFile = File(...), language: str | None = None):
+    """Speech-to-text for the chat microphone (not stored). Accepts browser recordings (webm/ogg/mp4/wav).
+    `language`: hi, gu, en... skips detection; Hindi and Gujarati text comes back in its own script."""
     ext = os.path.splitext(file.filename or "")[1].lower() or ".webm"
     data = file.file.read(MAX_MB * 1024 * 1024 + 1)
     if len(data) > MAX_MB * 1024 * 1024:
@@ -537,7 +603,9 @@ def transcribe(file: UploadFile = File(...)):
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as t:
         t.write(data)
     try:
-        return {"text": live_stt.transcribe(t.name).strip()}
+        lang = language if language and language.isalpha() and len(language) <= 3 else None
+        text = (live_stt.transcribe(t.name, language=lang) if lang else live_stt.transcribe(t.name)).strip()
+        return {"text": voice.fix_script(text, lang) if lang else text}
     except Exception as e:
         raise HTTPException(422, f"Could not read the recording: {e}")
     finally:
