@@ -1104,3 +1104,15 @@ def test_pdf_export_keeps_gujarati_and_hindi_letters():
     pdf = export.to_pdf("# Report\n\n[00:00] નમસ્તે, મારો ઓર્ડર\n\n[00:04] नमस्ते, मैंने ऑर्डर दिया\n\nplain english")
     text = pymupdf.open(stream=pdf)[0].get_text()
     assert "નમસ્તે" in text and "नमस्ते" in text and "plain english" in text          # real glyphs, not black boxes
+
+
+def test_sentiment_question_finds_the_analysed_recordings_and_answers_about_languages(client, tmp_path, monkeypatch):
+    from app import store, ai
+    did = store.add_doc("call.mp3", "mp3", "Voice report call.mp3 Hindi", None)
+    store.voice_save(did, {"language_name": "Hindi", "duration": 30, "overall": {"emotion": "Neutral", "energy_trend": "steady", "sentiment": "mixed"},
+                           "stats": {"words_per_minute": 118, "pitch_hz": 236}, "summary": "A customer waits for an order.", "mismatches": [],
+                           "segments": [{"start": 0.0, "end": 3.0, "emotion": "Sad", "confidence": 0.8, "en": "I am worried", "text": "x"}]})
+    hit = store.voice_hits("summarize the sentiment of the conversations")
+    assert hit and hit[0]["name"] == "call.mp3" and "Sad" in hit[0]["text"] and "A customer waits" in hit[0]["text"]
+    assert store.voice_hits("what is the gross margin") == []
+    assert "Hindi and Gujarati" in ai.FORMAT_BASE and "Voice Lab" in ai.FORMAT_BASE

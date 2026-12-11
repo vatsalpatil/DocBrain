@@ -167,6 +167,34 @@ def sample(doc_ids: list[int], limit=4):
     return [{**dict(r), "snippet": r["text"][:160]} for r in rows]
 
 
+VOICE_WORDS = re.compile(r"\b(sentiment|emotion\w*|tone|mood|feel\w*|conversation\w*|calls?|recordings?|recorded|voices?|audio|speak(?:er|ers|ing)?|spoken|said|customer calls?|angry|happy|upset|satisf\w+)\b", re.I)
+
+
+def voice_hits(question: str, doc_ids: list[int] | None = None, limit: int = 4) -> list[dict]:
+    """Questions about the sentiment, emotion or tone of conversations are about the analysed recordings, whose reports are saved with them.
+    Returns their summaries and tone as excerpts (the plain word search cannot find them: the question says "sentiment", the text says "Excited")."""
+    if not VOICE_WORDS.search(question):
+        return []
+    import json
+    with conn() as c:
+        rows = c.execute("SELECT v.doc_id, d.name, v.json FROM voice_reports v JOIN docs d ON d.id=v.doc_id ORDER BY v.created DESC").fetchall()
+    out = []
+    for r in rows:
+        if doc_ids is not None and r["doc_id"] not in doc_ids:
+            continue
+        j = json.loads(r["json"]); o, st = j["overall"], j["stats"]
+        lines = [f"Voice recording analysis. Language: {j['language_name']}. Length {j['duration']} s. Overall tone of voice: {o['emotion']} ({o['energy_trend']} energy). Sentiment of the words: {o['sentiment']}.",
+                 f"Pace {st['words_per_minute']} words per minute, pitch {st['pitch_hz']} Hz.", f"Summary: {j.get('summary', '')}"]
+        lines += [f"[{int(sg['start'] // 60):02d}:{int(sg['start'] % 60):02d}] {sg['emotion']} ({int(sg['confidence'] * 100)}%): {sg['en'] or sg['text']}" for sg in j["segments"][:14]]
+        for m in j.get("mismatches", []):
+            lines.append(f"Tone and words disagree at {m['time']}: the words are {m['words']} but the voice sounds {m['tone']}: {m['text']}")
+        text = "\n".join(lines)
+        out.append({"doc_id": r["doc_id"], "name": r["name"], "kind": "audio", "text": text, "snippet": text[:160]})
+        if len(out) >= limit:
+            break
+    return out
+
+
 def get_doc(did: int):
     with conn() as c:
         r = c.execute("SELECT * FROM docs WHERE id=?", (did,)).fetchone()

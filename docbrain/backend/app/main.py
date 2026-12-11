@@ -449,6 +449,9 @@ def ask_stream(body: Ask):
     q_en = q_en.strip().strip('"')[:300]
     query = _retrieval_query(f"{q_en} {body.question}" if q_en else body.question, body.history)
     hits = store.search(query, 5, scope) or (store.sample(scope, 4) if scope else [])  # explicit choice of files = use them even without a word match
+    vh = store.voice_hits(f"{q_en} {body.question}", scope)   # sentiment, emotion or tone of conversations = the analysed recordings
+    if vh:
+        hits = vh + [h for h in hits if h["doc_id"] not in {v["doc_id"] for v in vh}][:max(0, 6 - len(vh))]
     fixes = store.understand(query)[1]
     asked = body.question + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
     mem_hits: list[dict] = []
