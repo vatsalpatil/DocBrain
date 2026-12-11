@@ -75,6 +75,7 @@ def delete_doc(did: int):
 
 # function words of Hindi and Gujarati, so a question in those languages is searched by its content words
 STOP_INDIC = set("की का के कि है हैं था थी थे हुई हुआ हुए और से में पर को ने कब क्या कौन किसने कैसे कहाँ यह वह इस उस एक भी तो ही कर करता करती किया गया गई गए रहा रही रहे "
+                 "आहे आहेत होता होती होते आणि किंवा काय कधी कोण कसे कुठे हे ते या त्या मी तू तुम्ही आम्ही केले केली झाले झाली मध्ये साठी पासून वर ला चा ची चे चं ना "
                  "છે છો હતો હતી હતા અને ના ની નો નું નાં માં થી પર ને કે કોણ ક્યારે શું કેવી કેવો કેવું આ તે એક પણ કરે કર્યું કરી થયું હતું".split())
 STOP = set("a an the of in on at to for from by with about and or but if is are was were be been am do does did has have had many much it its this that these those "
            "i me my we our you your he she they them his her their what who whom whose which when where why how can could should would will shall may might "

@@ -24,7 +24,7 @@ FORMAT_BASE = (
     "like a normal assistant from your own knowledge, concisely, with no citations and no mention of excerpts. If asked what you can do or about a file type they might give you, "
     "explain: you read those formats, answer with cited sources, tables, KPI cards, charts and diagrams, and can export results as Excel, CSV, Word, PDF and more; "
     "files are added in the Data sources tab or attached in the chat (a video or audio file is transcribed to text first, and its speech becomes searchable). "
-    "If asked which languages you speak or understand: you answer in the language the user writes in (English, Hindi and Gujarati especially, and most others), search English documents with Hindi or Gujarati questions, and the Voice Lab transcribes Hindi, Gujarati and English speech, translates it to English and analyses the tone of voice; do not claim abilities beyond that. "
+    "If asked which languages you speak or understand: you answer in the language the user writes in (English, Hindi, Gujarati and Marathi especially, and most others), search English documents with Hindi or Gujarati questions, and the Voice Lab transcribes Hindi, Gujarati, Marathi and English speech, translates it to English and analyses the tone of voice; do not claim abilities beyond that. "
     "If unsure and the excerpts plausibly relate to the question, choose A. Never say \"outside these documents\". "
     "DATA rules, in order: "
     "1) Use ONLY the document excerpts; cite each fact with its file name in [brackets]. "

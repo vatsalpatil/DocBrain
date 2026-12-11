@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 
 export const DICT_LANGS = [{ id: 'auto', short: 'Auto', label: 'Auto', sub: 'browser language' }, { id: 'en', short: 'EN', label: 'English', sub: 'English' },
-  { id: 'hi', short: 'हि', label: 'हिन्दी', sub: 'Hindi' }, { id: 'gu', short: 'ગુ', label: 'ગુજરાતી', sub: 'Gujarati' }]
+  { id: 'hi', short: 'हि', label: 'हिन्दी', sub: 'Hindi' }, { id: 'gu', short: 'ગુ', label: 'ગુજરાતી', sub: 'Gujarati' }, { id: 'mr', short: 'म', label: 'मराठी', sub: 'Marathi' }]
 
 /** Which language you will speak. Hindi and Gujarati are typed in their own script. */
 export function DictationLang({ value, onChange }: { value: string; onChange: (v: string) => void }) {
@@ -22,7 +22,7 @@ export function DictationLang({ value, onChange }: { value: string; onChange: (v
       <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Speech language: ${cur.sub}`} title={`Speech language: ${cur.sub}`} onClick={() => setOpen((o) => !o)}
         className="flex h-9 items-center gap-1 rounded-xl px-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground"><Languages className="size-4" />{cur.short}</button>
       {open && (
-        <div role="menu" className="glass absolute bottom-full right-0 z-30 mb-2 w-44 rounded-xl border border-border bg-card p-1.5 shadow-xl">
+        <div role="menu" className="glass absolute bottom-full right-0 z-30 mb-2 w-48 rounded-xl border border-border bg-card p-1.5 shadow-xl">
           <p className="px-2 pb-1 pt-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">Speak in</p>
           {DICT_LANGS.map((l) => (
             <button key={l.id} role="menuitemradio" aria-checked={value === l.id} onClick={() => { onChange(l.id); setOpen(false) }} className={cn('flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted', value === l.id && 'text-primary')}>

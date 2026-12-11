@@ -12,8 +12,8 @@ const FAILED = 'docbrain.speechRecognitionFailed'
  *  - engine "whisper": used when that API is missing or blocked (Brave, Firefox): the audio so far is sent to the local Whisper model every ~2 s, so the text keeps updating while you talk.
  * onText always receives the full dictated text so far (the caller adds it to whatever was already typed).
  */
-/** Speech language: 'auto' (the browser's), 'en', 'hi' (Hindi) or 'gu' (Gujarati). Hindi and Gujarati come back in their own script. */
-const BCP: Record<string, string> = { hi: 'hi-IN', gu: 'gu-IN', en: 'en-IN' }
+/** Speech language: 'auto' (the browser's), 'en', 'hi' (Hindi), 'gu' (Gujarati) or 'mr' (Marathi). They come back in their own script. */
+const BCP: Record<string, string> = { hi: 'hi-IN', gu: 'gu-IN', mr: 'mr-IN', en: 'en-IN' }
 export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const langRef = useRef(lang); langRef.current = lang
   const [phase, setPhase] = useState<Phase>('idle')

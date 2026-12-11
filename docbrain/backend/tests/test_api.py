@@ -1115,4 +1115,4 @@ def test_sentiment_question_finds_the_analysed_recordings_and_answers_about_lang
     hit = store.voice_hits("summarize the sentiment of the conversations")
     assert hit and hit[0]["name"] == "call.mp3" and "Sad" in hit[0]["text"] and "A customer waits" in hit[0]["text"]
     assert store.voice_hits("what is the gross margin") == []
-    assert "Hindi and Gujarati" in ai.FORMAT_BASE and "Voice Lab" in ai.FORMAT_BASE
+    assert "Marathi" in ai.FORMAT_BASE and "Voice Lab" in ai.FORMAT_BASE

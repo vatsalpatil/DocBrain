@@ -6,7 +6,7 @@ import { Waveform } from '@/components/Waveform'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-const LANGS = [{ id: 'auto', label: 'Auto-detect', sub: 'any language' }, { id: 'en', label: 'English', sub: 'English' }, { id: 'hi', label: 'हिन्दी', sub: 'Hindi' }, { id: 'gu', label: 'ગુજરાતી', sub: 'Gujarati' }]
+const LANGS = [{ id: 'auto', label: 'Auto-detect', sub: 'any language' }, { id: 'en', label: 'English', sub: 'English' }, { id: 'hi', label: 'हिन्दी', sub: 'Hindi' }, { id: 'gu', label: 'ગુજરાતી', sub: 'Gujarati' }, { id: 'mr', label: 'मराठी', sub: 'Marathi' }]
 const AV = new Set(['mp3', 'wav', 'm4a', 'ogg', 'webm', 'flac', 'aac', 'mp4', 'mov', 'mkv', 'avi'])
 const mmss = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 
@@ -118,7 +118,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
     <div className="mx-auto max-w-5xl space-y-5 pb-10">
       <div>
         <h1 className="flex items-center gap-2 text-2xl font-bold"><AudioLines className="size-6 text-accent" /><span className="gradient-text">Voice Lab</span></h1>
-        <p className="text-sm text-muted-foreground">Record or upload a voice in Hindi, Gujarati, English or any language. You get the words in their own script, an English translation, and how it was said: tone, emotion and sentiment over time.</p>
+        <p className="text-sm text-muted-foreground">Record or upload a voice in Hindi, Gujarati, Marathi, English or any language. You get the words in their own script, an English translation, and how it was said: tone, emotion and sentiment over time.</p>
       </div>
 
       <div className="glass space-y-4 rounded-2xl border border-border p-5">

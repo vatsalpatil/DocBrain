@@ -480,7 +480,7 @@ def ask_stream(body: Ask):
         step = lambda title, detail="": ev({"type": "step", "title": title, "detail": detail})
         terms, fx = store.understand(query)
         if q_en:
-            yield step("Translating your question", f"{voice.LANG_NAMES.get(script, script)} to English: {q_en}")
+            yield step("Translating your question", f"{"Hindi or Marathi" if script == "hi" else voice.LANG_NAMES.get(script, script)} to English: {q_en}")
         yield step("Understanding your question", ("Key words: " + ", ".join(terms[:8]) if terms else "No specific key words") + (f". Fixed spelling: {', '.join(f'{a} \u2192 {b}' for a, b in fx.items())}" if fx else ""))
         n_docs = len([d for d in store.list_docs() if scope is None or d["id"] in scope])
         yield step("Searching your documents", f"{n_docs} file{'s' if n_docs != 1 else ''}" + (" (all documents)" if scope is None else " in the scope you chose"))

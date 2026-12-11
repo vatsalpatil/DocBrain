@@ -17,7 +17,7 @@ export function ListenButton({ text }: { text: string }) {
   }, [on])
   if (typeof speechSynthesis === 'undefined') return null
   const clean = plain(text); const lang = langOf(clean)
-  const voice = voices.find((v) => v.lang.toLowerCase().startsWith(TAG[lang].toLowerCase()))
+  const voice = voices.find((v) => v.lang.toLowerCase().startsWith(TAG[lang].toLowerCase())) ?? (lang === 'hi' ? voices.find((v) => v.lang.toLowerCase().startsWith('mr')) : undefined) // Devanagari can be Hindi or Marathi
   const missing = lang !== 'en' && !voices.length ? false : lang !== 'en' && !voice
   function toggle() {
     if (on) { speechSynthesis.cancel(); setOn(false); return }
