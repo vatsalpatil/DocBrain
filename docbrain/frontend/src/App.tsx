@@ -1,4 +1,4 @@
-import { AudioLines, Database, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
+import { AudioLines, Database, Loader2, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Ambient } from '@/components/Ambient'
 import { ConfirmHost } from '@/components/ConfirmHost'
@@ -26,6 +26,9 @@ export default function App() {
   const [selected, setSelected] = useState<number | null>(null)
   const [tab, setTab] = useState<Tab>('chat')
   const [dragging, setDragging] = useState(false)
+  const [ups, setUps] = useState<{ id: number; name: string; phase: 'sending' | 'processing'; frac: number; since: number; media: boolean }[]>([]) // uploads in progress
+  const [tickNow, setTickNow] = useState(Date.now())
+  useEffect(() => { if (!ups.length) return; const t = window.setInterval(() => setTickNow(Date.now()), 500); return () => window.clearInterval(t) }, [ups.length])
   const [notes, setNotes] = useState<{ id: number; text: string; bad?: boolean }[]>([])
   const [menu, setMenu] = useState(false)
   const [sw, setSw] = useState(() => Math.min(520, Math.max(200, Number(localStorage.getItem('sidebarW')) || 288)))
@@ -71,8 +74,11 @@ export default function App() {
     if (from === 'chat') setRecent([])
     for (const f of list) {
       const id = Date.now() + Math.random()
-      try { const r = (await upload(f, target)) as { id: number }; ids.push(r.id); if (from === 'chat') setRecent((x) => [...x, r.id]); setNotes((n) => [...n, { id, text: from === 'chat' ? `Added ${f.name} to ${CHAT_FOLDER}` : `Added ${f.name}` }]) }
+      const media = /\.(mp3|wav|m4a|ogg|webm|flac|aac|mp4|mov|mkv|avi)$/i.test(f.name)
+      setUps((u) => [...u, { id, name: f.name, phase: 'sending', frac: 0, since: Date.now(), media }])
+      try { const r = (await upload(f, target, (phase, frac) => setUps((u) => u.map((x) => (x.id === id ? { ...x, phase, frac } : x))))) as { id: number }; ids.push(r.id); if (from === 'chat') setRecent((x) => [...x, r.id]); setNotes((n) => [...n, { id, text: from === 'chat' ? `Added ${f.name} to ${CHAT_FOLDER}` : `Added ${f.name}` }]) }
       catch (e) { ids.push(-1); setNotes((n) => [...n, { id, text: `${f.name}: ${(e as Error).message.replace(`${f.name}: `, '')}`, bad: true }]) }
+      setUps((u) => u.filter((x) => x.id !== id))
       setTimeout(() => setNotes((n) => n.filter((x) => x.id !== id)), 5000)
     }
     refresh()
@@ -104,6 +110,16 @@ export default function App() {
         onDrop={(e) => { e.preventDefault(); setDragging(false); const fl = Array.from(e.dataTransfer.files); if (tab === 'chat') window.dispatchEvent(new CustomEvent('chat-attach', { detail: fl })); else void addFiles(fl) }}>
         {dragging && <div className="pointer-events-none absolute inset-3 z-20 grid place-items-center rounded-2xl border-2 border-dashed border-primary bg-primary/10 text-lg font-medium backdrop-blur-sm">Drop files to add them to DocBrain</div>}
         <div className="absolute bottom-4 right-4 z-20 space-y-2" aria-live="polite">
+          {ups.map((u) => {
+            const secs = Math.round((tickNow - u.since) / 1000), sending = u.phase === 'sending'
+            return (
+              <div key={u.id} role="status" className="glass w-80 rounded-lg border border-border px-3 py-2.5 text-sm">
+                <div className="flex items-center gap-2"><Loader2 className="size-4 shrink-0 animate-spin text-accent" /><span className="min-w-0 flex-1 truncate font-medium">{u.name}</span><span className="tabular-nums text-xs text-muted-foreground">{sending ? `${Math.round(u.frac * 100)}%` : `${secs}s`}</span></div>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className={cn('h-full rounded-full bg-gradient-to-r from-primary to-accent', !sending && 'animate-pulse')} style={{ width: `${sending ? Math.max(3, u.frac * 100) : 100}%` }} /></div>
+                <p className="mt-1.5 text-xs text-muted-foreground">{sending ? 'Uploading…' : u.media ? 'Uploaded. Transcribing the speech, this can take a minute or more. If another recording is being analysed, it waits its turn.' : 'Uploaded. Reading the file…'}</p>
+              </div>
+            )
+          })}
           {notes.map((n) => <p key={n.id} className={cn('glass rounded-lg border px-3 py-2 text-sm', n.bad ? 'border-red-500/50 text-red-300' : 'border-border')}>{n.text}</p>)}
         </div>
         <div className="flex flex-wrap items-center gap-1">

@@ -30,12 +30,27 @@ export const summary = (id: number) => fetch(`/api/documents/${id}/summary`).the
 export const ask = (question: string) =>
   fetch('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }) }).then(j<Answer>)
 
-export function upload(file: File, folderId: number | null = null) {
+/** Uploads a file and reports progress: 'sending' with 0..1 while the bytes go up, then 'processing' (the server reads the file; audio and video are transcribed, which takes a while). */
+export function upload(file: File, folderId: number | null = null, onPhase?: (phase: 'sending' | 'processing', frac: number) => void) {
   if (file.size > MAX_MB * 1024 * 1024) return Promise.reject(new Error(`${file.name}: larger than ${MAX_MB} MB`))
   const f = new FormData()
   f.append('file', file)
   if (folderId != null) f.append('folder_id', String(folderId))
-  return fetch('/api/upload', { method: 'POST', body: f }).then(j)
+  return new Promise<unknown>((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('POST', '/api/upload')
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onPhase?.('sending', e.loaded / e.total) }
+    x.upload.onload = () => onPhase?.('processing', 1)
+    x.onerror = () => reject(new Error('Network error: the upload did not reach the server'))
+    x.ontimeout = () => reject(new Error('The server took too long to answer'))
+    x.onload = () => {
+      let body: any = null // eslint-disable-line @typescript-eslint/no-explicit-any
+      try { body = JSON.parse(x.responseText) } catch { /* not JSON */ }
+      if (x.status >= 200 && x.status < 300) resolve(body)
+      else reject(new Error(body?.detail ? (typeof body.detail === 'string' ? body.detail : JSON.stringify(body.detail)) : `Request failed (${x.status})`))
+    }
+    x.send(f)
+  })
 }
 
 export type KeyInfo = { id: string; label: string; hint: string; enabled: boolean; exhausted: boolean }
