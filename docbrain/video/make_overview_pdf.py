@@ -55,12 +55,12 @@ for q in ['<b>Chat</b> tab: <i>"How many employees does Hari Krishna have?"</i> 
           'Click <b>Add</b> under the chat box, tick <b>Jewellery Business / Sales</b>, then ask <i>"What is the gross margin of sales in 2026?"</i>',
           'Say <i>"I want to download this report"</i> to get an Excel/CSV download card',
           'Click the <b>globe</b> button and ask <i>"Search the web for Savji Dholakia"</i> (web results are added next to your files)',
-          'Open <b>Voice Lab</b>, choose <b>Hindi</b> or <b>Gujarati</b>, upload one of the sample recordings and press <b>Analyse voice</b> (about a minute the first time)',
+          'Open <b>Voice Lab</b>, choose <b>Hindi</b>, <b>Gujarati</b> or <b>Marathi</b>, upload one of the sample recordings and press <b>Analyse voice</b> (about a minute the first time)',
           'Open <b>How it works</b> and press a tour button to watch a request travel through the system']:
     body.append(Paragraph(q, B, bulletText="•"))
 body.append(Paragraph("How it answers your four areas", H2))
 rows = [[Paragraph(x, TH) for x in ("Area requested", "What you can see in this project")],
-        [Paragraph("<b>Raw footage / voice capture</b>", TC), Paragraph("Microphone dictation types as you speak, in English, Hindi or Gujarati (browser speech engine, with an automatic fallback to a local Whisper model when the browser blocks it). Audio and video files are transcribed locally with faster-whisper and become searchable. The Voice Lab adds Hindi and Gujarati transcripts with English translation, and the tone, emotion and sentiment of the voice.", TC)],
+        [Paragraph("<b>Raw footage / voice capture</b>", TC), Paragraph("Microphone dictation types as you speak, in English, Hindi, Gujarati or Marathi (browser speech engine, with an automatic fallback to a local Whisper model when the browser blocks it). Audio and video files are transcribed locally with faster-whisper and become searchable. The Voice Lab adds Hindi, Gujarati and Marathi transcripts with English translation, and the tone, emotion and sentiment of the voice.", TC)],
         [Paragraph("<b>Custom / studio models</b>", TC), Paragraph("This project uses pretrained models (Whisper, hosted LLMs) and is about choosing and orchestrating them: a router ranks models per question (vision, long context, complexity), prefers free efficient ones, and fixes temperature and seed so answers repeat. It does not train models from scratch.", TC)],
         [Paragraph("<b>Voice APIs in a live environment</b>", TC), Paragraph("Deployed on a real server with a domain, HTTPS, sign-in and a persistent volume. Live streaming answers, live dictation, an MCP endpoint for Claude with browser sign-in (OAuth), usage tracking and an activity log.", TC)],
         [Paragraph("<b>Strengths and limits of AI platforms, combined</b>", TC), Paragraph("Local Whisper (private, offline) + hosted LLMs via OpenRouter (strong, rate-limited) + browser speech (instant, blocked in some browsers). Key pool with automatic failover, model fallback on empty or failed replies, answers restricted to the retrieved excerpts with sources, web search only when asked.", TC)]]
@@ -98,7 +98,7 @@ SHOTS = [
     ("data", "5. Any file type, in folders, with a built-in viewer",
      "The Data sources tab holds the files in nested folders. Opening a file shows it in its original form: tables for Excel and CSV, slides, PDFs, images, and players for audio and video.",
      ["Supported: PDF, Word, PowerPoint, Excel/CSV, JSON, text, images, audio and video (up to 50 MB each).", "Audio and video are transcribed locally with Whisper, so their speech becomes searchable text too."]),
-    ("voice", "6. Voice Lab: Hindi, Gujarati and English",
+    ("voice", "6. Voice Lab: Hindi, Gujarati, Marathi and English",
      "Record or upload a voice and pick the language. This is a Gujarati review: DocBrain wrote the words in Gujarati script, translated each line to English underneath, and measured how it was said. The timeline shows energy (solid line) and pleasantness (dashed line), with the emotion of each sentence in colour.",
      ["Transcription uses Whisper in the background; the AI model tidies the spelling, translates to English and scores the sentiment of the words.", "The report is saved to the library, so it is searchable and you can chat about it. Reports export to Markdown, Word and PDF."]),
     ("tone", "7. Tone of voice, and where it clashes with the words",
