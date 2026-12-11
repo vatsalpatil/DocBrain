@@ -1,8 +1,9 @@
-import { Database, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
+import { AudioLines, Database, Menu, MessageSquare, PanelLeftClose, PanelLeftOpen, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Ambient } from '@/components/Ambient'
 import { ConfirmHost } from '@/components/ConfirmHost'
 import { UsageBadge } from '@/components/UsageBadge'
+import { VoiceLab } from '@/components/VoiceLab'
 import { createFolder, listDocs, listFolders, upload, type Doc, type Folder, type Scope } from '@/api'
 import { Chat } from '@/components/Chat'
 import { ChatHistory } from '@/components/ChatHistory'
@@ -14,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { useUsage } from '@/lib/useUsage'
 import { useChats } from '@/lib/chats'
 
-type Tab = 'chat' | 'data' | 'flow' | 'settings'
+type Tab = 'chat' | 'data' | 'voice' | 'flow' | 'settings'
 
 export default function App() {
   const [docs, setDocs] = useState<Doc[]>([])
@@ -110,6 +111,7 @@ export default function App() {
           <button aria-label="Open chat history" onClick={() => setMenu(true)} className="grid size-8 place-items-center rounded-md hover:bg-muted md:hidden"><Menu className="size-5" /></button>
           {tabBtn('chat', 'Chat', <MessageSquare className="size-4" />)}
           {tabBtn('data', 'Data sources', <Database className="size-4" />)}
+          {tabBtn('voice', 'Voice Lab', <AudioLines className="size-4" />)}
           {tabBtn('flow', 'How it works', <Workflow className="size-4" />)}
           <span className="flex-1" />
           {usage && usage.keys.length > 0 && (
@@ -119,6 +121,7 @@ export default function App() {
         <div className={cn('-mx-3 -mb-3 min-h-0 flex-1 sm:-mx-6 sm:-mb-6', tab === 'chat' ? 'overflow-hidden' : 'overflow-auto px-3 pb-3 sm:px-6 sm:pb-6')}>
           {tab === 'settings' ? <SettingsPage />
             : tab === 'flow' ? <HowItWorks onGo={setTab} />
+            : tab === 'voice' ? <VoiceLab docs={docs} onSaved={refresh} onAskDoc={(id, q) => { setScope({ folders: [], docs: [id] }); ask(q) }} />
             : tab === 'data' ? <DataSources docs={docs} folders={folders} folder={folder} selected={selected} onFolder={setFolder} onSelect={setSelected} onView={setViewing} onChange={refresh} onFiles={(f) => addFiles(f)} onAsk={ask} />
             : <Chat key={hist.activeId} initial={hist.chats.find((c) => c.id === hist.activeId)?.msgs ?? []} onSave={(m) => hist.save(hist.activeId, m)} hasDocs={docs.length > 0} recent={recent} docs={docs} folders={folders} scope={{ folders: scope.folders.filter((id) => folders.some((f) => f.id === id)), docs: scope.docs.filter((id) => docs.some((d) => d.id === id)) }} onScope={setScope} pending={pending} onPendingUsed={() => setPending(null)} onFiles={(f) => addFiles(f, 'chat')} />}
         </div>

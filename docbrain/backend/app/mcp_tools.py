@@ -10,7 +10,7 @@ import os
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 
-from . import ai, insights, settings, store, web
+from . import ai, insights, settings, store, voice, web
 
 # Host checking is off because the site password (checked for every request, /mcp included) is the protection.
 mcp = FastMCP("docbrain", stateless_http=True, json_response=True, streamable_http_path="/",
@@ -115,3 +115,21 @@ def web_search(query: str, limit: int = 5) -> list[dict]:
 def search_memory(query: str, limit: int = 3) -> list[dict]:
     """What DocBrain learned from earlier answers (compact notes with their sources and date)."""
     return [{"question": m["topic"], "note": m["fact"], "origin": m["origin"], "created": m["created"]} for m in store.mem_search(query, min(max(limit, 1), 10))]
+
+
+@mcp.tool()
+@_tracked
+def voice_report(doc_id: int, analyse_if_missing: bool = False) -> dict:
+    """Tone-of-voice and language report for an audio or video recording in the library: language, transcript in its own script, English translation,
+    emotion and sentiment per segment, summary and action items. With analyse_if_missing=True it analyses the recording now (can take a minute or more)."""
+    d = store.get_doc(doc_id)
+    if not d:
+        raise ValueError("No such document. Use list_documents.")
+    rep = store.voice_get(doc_id)
+    if rep is None and analyse_if_missing:
+        path = store.original_path(doc_id, d["kind"])
+        rep = voice.build_report(path, d["name"])
+        store.voice_save(doc_id, rep)
+    if rep is None:
+        raise ValueError("No voice report yet. Call again with analyse_if_missing=true, or analyse it in the Voice Lab.")
+    return {k: v for k, v in rep.items() if k != "markdown"}

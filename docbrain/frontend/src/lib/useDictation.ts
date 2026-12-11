@@ -12,7 +12,10 @@ const FAILED = 'docbrain.speechRecognitionFailed'
  *  - engine "whisper": used when that API is missing or blocked (Brave, Firefox): the audio so far is sent to the local Whisper model every ~2 s, so the text keeps updating while you talk.
  * onText always receives the full dictated text so far (the caller adds it to whatever was already typed).
  */
-export function useDictation(onText: (text: string) => void) {
+/** Speech language: 'auto' (the browser's), 'en', 'hi' (Hindi) or 'gu' (Gujarati). Hindi and Gujarati come back in their own script. */
+const BCP: Record<string, string> = { hi: 'hi-IN', gu: 'gu-IN', en: 'en-IN' }
+export function useDictation(onText: (text: string) => void, lang = 'auto') {
+  const langRef = useRef(lang); langRef.current = lang
   const [phase, setPhase] = useState<Phase>('idle')
   const [engine, setEngine] = useState<'browser' | 'whisper' | null>(null)
   const [seconds, setSeconds] = useState(0)
@@ -35,7 +38,7 @@ export function useDictation(onText: (text: string) => void) {
     if (!x.chunks.length || (x.inflight && !final)) return
     x.inflight = true
     try {
-      const { text } = await transcribe(new Blob(x.chunks, { type: x.mr?.mimeType || 'audio/webm' }))
+      const { text } = await transcribe(new Blob(x.chunks, { type: x.mr?.mimeType || 'audio/webm' }), langRef.current)
       if (!x.muted && (x.running || final) && text) cb.current(text.trim())
     } catch (e) { if (!x.muted) setError((e as Error).message) }
     x.inflight = false
@@ -56,7 +59,7 @@ export function useDictation(onText: (text: string) => void) {
     const x = s.current
     x.engine = 'browser'; setEngine('browser')
     const r = new Ctor()
-    r.continuous = true; r.interimResults = true; r.lang = navigator.language || 'en-US'
+    r.continuous = true; r.interimResults = true; r.lang = BCP[langRef.current] || navigator.language || 'en-US'
     let finalText = ''
     r.onresult = (e: any) => {
       let interim = ''

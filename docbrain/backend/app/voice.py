@@ -314,7 +314,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     half = max(1, len(segs) // 2)
     trend = float(np.mean([s["arousal"] for s in segs[half:]]) - np.mean([s["arousal"] for s in segs[:half]])) if len(segs) >= 2 else 0.0
     prog(1.0, "Done")
-    return {
+    rep = {
         "name": name, "language": lang, "language_name": LANG_NAMES.get(lang, lang), "language_probability": res.get("language_probability"),
         "duration": round(total, 1), "model": model, "translation_engine": engine if non_en else None, "ai_used": engine == "ai" or bool(info),
         "overall": {"emotion": overall, "emoji": EMOTIONS[overall], "confidence": oconf, "arousal": round(mean_ar, 2), "valence": round(mean_val, 2),
@@ -329,6 +329,8 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
                       "arousal": s["arousal"], "valence": s["valence"], "valence_tone": s["valence_tone"], "text_sentiment": round(s["text_sentiment"], 2)} for s in segs],
         "note": "Tone is estimated from pitch, loudness, pace and pauses compared with this speaker's own average, then combined with the sentiment of the words. It is a guide, not a clinical measure.",
     }
+    rep["markdown"] = report_markdown(rep)
+    return rep
 
 
 def report_markdown(r: dict) -> str:

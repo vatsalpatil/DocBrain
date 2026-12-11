@@ -1,4 +1,4 @@
-import { Bot, Brain, Database, FileDown, FolderTree, Globe, History, KeyRound, LayoutDashboard, LogIn, MessageSquare, Mic, Route, Search, Settings, ShieldCheck, Sparkles, Upload, Server, FileText, HardDrive, Gauge, type LucideIcon } from 'lucide-react'
+import { AudioLines, Bot, Brain, Database, FileDown, FolderTree, Globe, History, KeyRound, LayoutDashboard, LogIn, MessageSquare, Mic, Route, Search, Settings, ShieldCheck, Sparkles, Upload, Server, FileText, HardDrive, Gauge, type LucideIcon } from 'lucide-react'
 import { Pause, Play } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
@@ -23,6 +23,7 @@ const NODES: N[] = [
   { id: 'ui_set', lane: 'ui', row: 3, title: 'Settings', sub: 'Keys, memory, MCP, activity', icon: Settings, desc: 'Add several OpenRouter keys (show or hide them), choose auto or fixed model, 20 themes and 10 fonts, read or clear what DocBrain has learned, copy the MCP connection commands, and see what is stored and how it is used.', where: 'SettingsPage.tsx, MemorySection, McpSection, ActivitySection' },
   { id: 'ui_hist', lane: 'ui', row: 4, title: 'Chat history', sub: 'Saved in your browser', icon: History, desc: 'Every conversation is kept in this browser (localStorage): search, rename, delete. The server only sees a question while it is being answered.', where: 'ChatHistory.tsx, lib/chats.ts' },
   { id: 'ui_mcp', lane: 'ui', row: 5, title: 'AI assistants', sub: 'Claude and others via MCP', icon: Bot, desc: 'Claude Code, Claude Desktop or any MCP app connects to https://your-site/mcp. A browser sign-in page opens once; after you enter the password the connection completes by itself.', where: 'backend/app/mcp_tools.py' },
+  { id: 'ui_voice', lane: 'ui', row: 7, title: 'Voice Lab', sub: 'Hindi, Gujarati, tone', icon: AudioLines, desc: 'Record or upload a voice. You get the words in their own script (Hindi, Gujarati and more), an English translation, and how it was said: tone, emotion and sentiment over time, with a summary and action items.', where: 'VoiceLab.tsx, VoiceReport.tsx' },
   { id: 'ui_login', lane: 'ui', row: 6, title: 'Sign-in page', sub: 'Password, cookie', icon: LogIn, desc: 'On a public server the site shows a sign-in page. One password (DOCBRAIN_PASSWORD) opens it, and a 30-day cookie keeps you signed in. Locally there is no password.', where: 'auth.py' },
 
   { id: 'api_up', lane: 'api', row: 0, title: 'Upload', sub: 'POST /api/upload', icon: Upload, desc: 'Checks the 50 MB limit and file type, then hands the file to the parsers and stores the original.', where: 'main.py' },
@@ -31,6 +32,7 @@ const NODES: N[] = [
   { id: 'api_set', lane: 'api', row: 3, title: 'Settings, memory, activity', sub: 'Keys, notes, logs', icon: Gauge, desc: 'Key pool management, token budget, live usage, memory notes, the MCP switch and the activity log with its tracking switch.', where: 'main.py, settings.py' },
   { id: 'api_exp', lane: 'api', row: 4, title: 'Export', sub: 'POST /api/export', icon: FileDown, desc: 'Builds real downloadable files from an answer: xlsx and csv by default, plus docx, pptx, pdf, html, md and txt on request, with tables, KPI and chart blocks.', where: 'export.py' },
   { id: 'api_mcp', lane: 'api', row: 5, title: 'MCP endpoint', sub: '/mcp (HTTP) and stdio', icon: Server, desc: 'Nine tools: list_folders, list_documents, search_documents, read_document, ask_documents, document_insights, search_memory, web_search and ingest_file. Same tools over the web address and the local stdio server.', where: 'mcp_tools.py, mcp_server.py' },
+  { id: 'api_voice', lane: 'api', row: 7, title: 'Voice jobs', sub: 'POST /api/voice/jobs', icon: AudioLines, desc: 'Starts a background analysis of a recording and reports progress. The result is saved with the file, so it is searchable and shows again instantly.', where: 'main.py, voice.py' },
   { id: 'api_auth', lane: 'api', row: 6, title: 'Sign-in and OAuth', sub: '/login, /oauth/*', icon: ShieldCheck, desc: 'Checks the cookie, a bearer token or the password on every request. For MCP apps it offers OAuth with PKCE: the app registers itself, sends you to the sign-in page, and receives a token that renews itself.', where: 'auth.py' },
 
   { id: 'parse', lane: 'engine', row: 0, title: 'Parsers', sub: 'PDF, Office, sheets, OCR', icon: FileText, desc: 'One reader per format: PDF, Word, PowerPoint, Excel, CSV, JSON, text and images (OCR) become searchable text.', where: 'parsers.py' },
@@ -39,6 +41,7 @@ const NODES: N[] = [
   { id: 'router', lane: 'engine', row: 3, title: 'Model router', sub: 'Picks the best model', icon: Route, desc: 'Classifies the question (vision, long context, complex) and prefers free, efficient models. Temperature 0 and a fixed seed keep answers repeatable.', where: 'router.py' },
   { id: 'keys', lane: 'engine', row: 4, title: 'Key pool', sub: 'Failover and cooldown', icon: KeyRound, desc: 'Rotates keys on 429, 401, 402 or 403, and skips to the next model on model errors or empty replies, before the first token.', where: 'settings.py, ai.py' },
   { id: 'memory', lane: 'engine', row: 5, title: 'Memory', sub: 'Learns from answers', icon: Brain, desc: 'After a grounded answer it keeps a short note (question, answer, sources, date). New chats on related topics get the note as extra, dated context. Not used when you limit a chat to chosen files. Switch off or delete in Settings.', where: 'store.py (mem_*), main.py' },
+  { id: 'voice', lane: 'engine', row: 7, title: 'Voice engine', sub: 'Language, tone, emotion', icon: AudioLines, desc: 'Whisper transcribes (Hindi and Gujarati included; Gujarati is converted to Gujarati script), the AI model or Whisper translates, and pitch, loudness, pace and pauses are measured per segment against the speaker\'s own average. That is combined with the sentiment of the words into an emotion per segment, and it flags where tone and words disagree.', where: 'voice.py, live_stt.py, whisper_worker.py' },
   { id: 'web', lane: 'engine', row: 6, title: 'Web search', sub: 'Free, no key', icon: Globe, desc: 'When you say "search the web" or turn on the globe, it searches DuckDuckGo (Wikipedia as backup), reads the top pages safely (public addresses only) and adds them as extra excerpts. Links appear under the answer.', where: 'web.py' },
 
   { id: 'db', lane: 'data', row: 0, title: 'SQLite + FTS5', sub: 'Documents, chunks, notes', icon: Database, desc: 'Documents, chunks, memory notes and the activity log live in one local database. No cloud database.', where: 'docbrain.db' },
@@ -48,7 +51,7 @@ const NODES: N[] = [
   { id: 'net', lane: 'ai', row: 5, title: 'The web', sub: 'Only when asked', icon: Globe, desc: 'Reached only for a web search, with just the search words. Nothing from your files is sent.', where: 'duckduckgo.com, wikipedia.org' },
 ]
 const EDGES: [string, string][] = [
-  ['ui_data', 'api_up'], ['ui_chat', 'api_ask'], ['ui_view', 'api_doc'], ['ui_set', 'api_set'], ['ui_mcp', 'api_mcp'], ['ui_chat', 'api_exp'], ['ui_login', 'api_auth'],
+  ['ui_data', 'api_up'], ['ui_chat', 'api_ask'], ['ui_view', 'api_doc'], ['ui_set', 'api_set'], ['ui_mcp', 'api_mcp'], ['ui_chat', 'api_exp'], ['ui_login', 'api_auth'], ['ui_voice', 'api_voice'], ['api_voice', 'whisper'], ['api_voice', 'voice'], ['voice', 'keys'], ['voice', 'db'],
   ['api_up', 'parse'], ['parse', 'whisper'], ['api_ask', 'search'], ['api_ask', 'router'], ['api_ask', 'memory'], ['api_ask', 'web'], ['api_doc', 'search'], ['api_set', 'keys'], ['api_set', 'memory'], ['api_mcp', 'search'], ['api_mcp', 'web'], ['api_auth', 'cfg'],
   ['parse', 'db'], ['parse', 'files'], ['search', 'db'], ['memory', 'db'], ['router', 'keys'], ['keys', 'or'], ['keys', 'cfg'], ['web', 'net'],
 ]
@@ -87,6 +90,13 @@ const SCENARIOS: Scenario[] = [
     { a: 'api_auth', b: 'cfg', text: 'A token is issued and stored. It renews itself, so you sign in once.' },
     { a: 'api_mcp', b: 'search', text: 'Tools like search_documents and ask_documents run against your index.' },
     { a: 'search', b: 'db', text: 'Results come straight from the local database.' },
+  ] },
+  { id: 'voice', label: 'Analyse a voice', color: '#f59e0b', hops: [
+    { a: 'ui_voice', b: 'api_voice', text: 'You record or upload a voice, say Hindi, Gujarati or English, and a background job starts.' },
+    { a: 'api_voice', b: 'whisper', text: 'Whisper turns the speech into text with timestamps and detects the language. Gujarati comes back in Devanagari letters and is converted to Gujarati script.' },
+    { a: 'api_voice', b: 'voice', text: 'Pitch, loudness, pace and pauses are measured for every segment and compared with the speaker\'s own average.' },
+    { a: 'voice', b: 'keys', text: 'The AI model tidies the spelling, translates to English and scores the sentiment of the words (Whisper translates if there is no key).' },
+    { a: 'voice', b: 'db', text: 'Tone and words are combined into an emotion per segment. The report and a searchable transcript are saved with the recording.' },
   ] },
   { id: 'learn', label: 'Learn from answers', color: '#fbbf24', hops: [
     { a: 'api_ask', b: 'memory', text: 'After a grounded answer, a short note is made: question, answer, sources and date.' },
@@ -152,7 +162,7 @@ export function ArchDiagram() {
         ))}
       </div>
 
-      <svg viewBox="0 0 1000 600" role="group" aria-label="DocBrain architecture diagram. Select a block to see what it does." className="h-auto w-full select-none">
+      <svg viewBox="0 0 1000 672" role="group" aria-label="DocBrain architecture diagram. Select a block to see what it does." className="h-auto w-full select-none">
         <defs>
           <filter id="glow" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="4" result="b" /><feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge></filter>
           <filter id="glow2" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.4" /></filter>
@@ -164,11 +174,11 @@ export function ArchDiagram() {
             <linearGradient key={l} id={`lane-${l}`} x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor={LANES[l].color} stopOpacity="0.16" /><stop offset="1" stopColor={LANES[l].color} stopOpacity="0.02" /></linearGradient>
           ))}
         </defs>
-        <rect x={0} y={0} width={1000} height={600} fill="url(#dots)" />
+        <rect x={0} y={0} width={1000} height={672} fill="url(#dots)" />
 
         {LANE_KEYS.map((l) => (
           <g key={l}>
-            <rect x={LANES[l].x} y={34} width={LANES[l].w} height={546} rx={18} fill={`url(#lane-${l})`} stroke={LANES[l].color} strokeOpacity={0.35} strokeDasharray="2 5" />
+            <rect x={LANES[l].x} y={34} width={LANES[l].w} height={618} rx={18} fill={`url(#lane-${l})`} stroke={LANES[l].color} strokeOpacity={0.35} strokeDasharray="2 5" />
             <rect x={LANES[l].x + LANES[l].w / 2 - 52} y={43} width={104} height={24} rx={12} fill={LANES[l].color} fillOpacity={0.14} />
             <text x={LANES[l].x + LANES[l].w / 2} y={59} textAnchor="middle" fontSize="11" fontWeight="700" letterSpacing="2.5" fill={LANES[l].color}>{LANES[l].label}</text>
           </g>
@@ -223,7 +233,7 @@ export function ArchDiagram() {
             </g>
           )
         })}
-        <text x={500} y={594} textAnchor="middle" fontSize="11" fill="var(--color-muted-foreground)">{tour ? 'Guided tour · hover or click any block to take over' : 'Hover to trace the connections · click a block for details · or play a tour'}</text>
+        <text x={500} y={664} textAnchor="middle" fontSize="11" fill="var(--color-muted-foreground)">{tour ? 'Guided tour · hover or click any block to take over' : 'Hover to trace the connections · click a block for details · or play a tour'}</text>
       </svg>
 
       {tour ? (

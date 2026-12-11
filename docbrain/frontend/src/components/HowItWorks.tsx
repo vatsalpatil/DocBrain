@@ -1,4 +1,4 @@
-import { Brain, CheckCircle2, Cloud, Database, Eye, FileSearch, FileText, FolderInput, Globe, HardDrive, KeyRound, Layers, ListChecks, LogIn, MessageSquare, Plug, Route, Send, Server, ShieldCheck, Sparkles, Workflow, Zap } from 'lucide-react'
+import { AudioLines, Brain, CheckCircle2, Cloud, Languages, Database, Eye, FileSearch, FileText, FolderInput, Globe, HardDrive, KeyRound, Layers, ListChecks, LogIn, MessageSquare, Plug, Route, Send, Server, ShieldCheck, Sparkles, Workflow, Zap } from 'lucide-react'
 import { ArchDiagram } from '@/components/ArchDiagram'
 import { Pipeline, type Step } from '@/components/Pipeline'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,6 +20,14 @@ const ASK: Step[] = [
   { icon: Eye, title: 'Show the thinking', text: 'Each step appears for the same short moment: understand, search, read, write.' },
   { icon: Zap, title: 'Stream and render', text: 'The answer types out at a steady pace with source badges, tables, KPI cards, charts and a download card when you ask for a file.' },
   { icon: Brain, title: 'Remember', text: 'A short note of the answer is kept so related questions in new chats start from it.' },
+]
+const VOICE: Step[] = [
+  { icon: AudioLines, title: 'Record or upload', text: 'Speak in the app or add an audio or video file. Choose Hindi, Gujarati, English or let it detect the language.' },
+  { icon: FileSearch, title: 'Transcribe', text: 'Whisper writes the words with timestamps. Gujarati arrives in Devanagari letters and is converted to Gujarati script.' },
+  { icon: Languages, title: 'Translate', text: 'The AI model tidies the spelling and translates to English (Whisper does it if there is no key).' },
+  { icon: Zap, title: 'Measure the voice', text: 'Pitch, loudness, pace and pauses are measured for each segment against the speaker\'s own average.' },
+  { icon: Brain, title: 'Combine with the words', text: 'Tone and the sentiment of the words become one emotion per segment. Places where they disagree are flagged.' },
+  { icon: Sparkles, title: 'Report', text: 'Timeline, summary, action items, bilingual transcript, export, and a searchable copy saved to your library.' },
 ]
 const CONNECT: Step[] = [
   { icon: Plug, title: 'Add the address', text: 'In Claude Code, Claude Desktop or any MCP app, add https://your-site/mcp.' },
@@ -59,12 +67,17 @@ export function HowItWorks({ onGo }: { onGo: (tab: 'chat' | 'data') => void }) {
       </Card>
 
       <Card className="glass">
-        <CardHeader><CardTitle className="flex items-center gap-2"><Plug className="size-4 text-accent" />Flow 3 · Connecting another AI app (MCP and sign-in)</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><AudioLines className="size-4 text-accent" />Flow 3 · From a voice to insight (Hindi, Gujarati, English)</CardTitle></CardHeader>
+        <CardContent><Pipeline steps={VOICE} color="#f59e0b" note="The tone of voice is an estimate from the audio, not a clinical measure. Questions in Hindi or Gujarati also work over English documents: the question is translated for the search and answered in your language." /></CardContent>
+      </Card>
+
+      <Card className="glass">
+        <CardHeader><CardTitle className="flex items-center gap-2"><Plug className="size-4 text-accent" />Flow 4 · Connecting another AI app (MCP and sign-in)</CardTitle></CardHeader>
         <CardContent><Pipeline steps={CONNECT} color="#f472b6" note="Prefer a script? Send Authorization: Bearer <password> instead. Settings > MCP has copy-ready commands and a switch to turn MCP off." /></CardContent>
       </Card>
 
       <Card className="glass">
-        <CardHeader><CardTitle className="flex items-center gap-2"><Server className="size-4 text-accent" />Flow 4 · Running it on a server</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><Server className="size-4 text-accent" />Flow 5 · Running it on a server</CardTitle></CardHeader>
         <CardContent><Pipeline steps={HOST} color="#fbbf24" note="Your PC and the server are two separate copies with separate data. Settings > Data & activity shows what the copy you are looking at has stored." /></CardContent>
       </Card>
 

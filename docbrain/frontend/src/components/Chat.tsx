@@ -8,6 +8,8 @@ import { Thinking } from '@/components/Thinking'
 import { deleteDoc } from '@/api'
 import { ACCEPT, askStream, type Doc, type Folder, type Scope } from '@/api'
 import { useDictation } from '@/lib/useDictation'
+import { DictationLang } from '@/components/DictationLang'
+import { ListenButton } from '@/components/ListenButton'
 import { Waveform } from '@/components/Waveform'
 import type { Msg } from '@/lib/chats'
 import { cn } from '@/lib/utils'
@@ -42,7 +44,9 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
   const end = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const baseRef = useRef('')
-  const dict = useDictation((t) => setQ(`${baseRef.current}${baseRef.current && t ? ' ' : ''}${t}`))
+  const [dictLang, setDictLang] = useState(() => localStorage.getItem('docbrain.dictLang') || 'auto')
+  useEffect(() => { localStorage.setItem('docbrain.dictLang', dictLang) }, [dictLang])
+  const dict = useDictation((t) => setQ(`${baseRef.current}${baseRef.current && t ? ' ' : ''}${t}`), dictLang)
   const area = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { const a = area.current; if (a) { a.style.height = 'auto'; a.style.height = `${Math.min(a.scrollHeight, 160)}px` } }, [q])
   const abort = useRef<AbortController | null>(null)
@@ -198,6 +202,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
                 {!!m.text && !(busy && last) && (
                   <div className="flex flex-wrap items-center gap-3">
                     <CopyButton text={m.text} label="Copy answer" />
+                    {!m.error && <ListenButton text={m.text} />}
                     {(!!m.at || !!m.tokens) && <span className="text-xs text-muted-foreground">{m.at ? new Date(m.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''}{m.at && m.tokens ? ' \u00b7 ' : ''}{m.tokens ? `${m.tokens.toLocaleString()} tokens` : ''}</span>}
                   </div>
                 )}
@@ -261,6 +266,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
           </div>
         ) : (
           <>
+            <DictationLang value={dictLang} onChange={setDictLang} />
             <button type="button" aria-label="Dictate with your voice" disabled={busy} onClick={toggleMic} className="grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"><Mic className="size-4" /></button>
             {busy ? (
               <button type="button" aria-label="Stop" onClick={() => abort.current?.abort()} className="grid size-9 place-items-center rounded-xl bg-muted hover:bg-border"><Square className="size-4" /></button>

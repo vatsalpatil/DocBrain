@@ -111,10 +111,10 @@ export function saveBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-export const transcribe = async (blob: Blob) => {
+export const transcribe = async (blob: Blob, language?: string) => {
   const f = new FormData()
   f.append('file', blob, `rec.${blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm'}`)
-  return fetch('/api/transcribe', { method: 'POST', body: f }).then(j<{ text: string }>)
+  return fetch('/api/transcribe' + (language && language !== 'auto' ? `?language=${language}` : ''), { method: 'POST', body: f }).then(j<{ text: string }>)
 }
 
 export type Preview = {
@@ -145,3 +145,24 @@ export type Activity = {
 }
 export const getActivity = () => fetch('/api/activity').then(j<Activity>)
 export const clearActivity = () => fetch('/api/activity', { method: 'DELETE' }).then(j<{ ok: boolean }>)
+
+// ---- Voice Lab
+export type VoiceSegment = { start: number; end: number; text: string; en: string; emotion: string; emoji: string; confidence: number; arousal: number; valence: number; valence_tone: number; text_sentiment: number }
+export type VoiceReport = {
+  name: string; language: string; language_name: string; language_probability: number | null; duration: number; model: string; translation_engine: string | null; ai_used: boolean; doc_id?: number
+  overall: { emotion: string; emoji: string; confidence: number; arousal: number; valence: number; sentiment: string; energy_trend: string }
+  stats: { speech_seconds: number; pause_seconds: number; words_per_minute: number; pitch_hz: number | null; pitch_variation_semitones: number; loudness_db: number; segments: number }
+  distribution: { emotion: string; emoji: string; share: number }[]
+  mismatches: { index: number; time: string; words: string; tone: string; text: string }[]
+  summary: string; key_points: string[]; action_items: string[]; topics: string[]; segments: VoiceSegment[]; note: string; markdown: string
+}
+export type VoiceJob = { status: 'running' | 'done' | 'error'; progress: number; stage: string; error?: string; report?: VoiceReport; name?: string }
+export const startVoiceJob = (body: { file?: Blob; fileName?: string; docId?: number; language: string; accuracy: string; translate: boolean; save: boolean }) => {
+  const f = new FormData()
+  if (body.file) f.append('file', body.file, body.fileName ?? 'recording.webm')
+  if (body.docId != null) f.append('doc_id', String(body.docId))
+  f.append('language', body.language); f.append('accuracy', body.accuracy); f.append('translate', String(body.translate)); f.append('save', String(body.save))
+  return fetch('/api/voice/jobs', { method: 'POST', body: f }).then(j<{ job_id: string }>)
+}
+export const getVoiceJob = (id: string) => fetch(`/api/voice/jobs/${id}`).then(j<VoiceJob>)
+export const getDocVoice = (id: number) => fetch(`/api/documents/${id}/voice`).then(j<VoiceReport>)
