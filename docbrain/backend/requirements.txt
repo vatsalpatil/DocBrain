@@ -8,6 +8,7 @@ openpyxl
 pillow
 httpx
 mcp<2
+numpy
 faster-whisper
 av>=14,<17
 pytesseract  # optional, needs the Tesseract binary for image OCR
