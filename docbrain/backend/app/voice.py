@@ -291,9 +291,16 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     # tone versus words: the voice says one thing, the words another
     flags = []
     for i, s in enumerate(segs):
-        if abs(s["text_sentiment"]) >= 0.4 and abs(s["valence_tone"]) >= 0.3 and (s["text_sentiment"] > 0) != (s["valence_tone"] > 0):
-            flags.append({"index": i, "time": mmss(s["start"]), "words": "positive" if s["text_sentiment"] > 0 else "negative",
-                          "tone": "upbeat" if s["valence_tone"] > 0 else "strained or low", "text": (s["en"] or s["text"])[:120]})
+        ts, vt, ar = s["text_sentiment"], s["valence_tone"], s["arousal"]
+        tone = None
+        if abs(ts) >= 0.4 and abs(vt) >= 0.3 and (ts > 0) != (vt > 0):
+            tone = "upbeat" if vt > 0 else "strained or low"
+        elif ts >= 0.4 and ar <= -0.4 and vt <= 0.05:
+            tone = "low and flat"                       # cheerful or reassuring words, said in a heavy, quiet voice
+        elif ts <= -0.4 and ar >= 0.45 and vt >= -0.05:
+            tone = "lively"                              # bad news delivered with energy
+        if tone:
+            flags.append({"index": i, "time": mmss(s["start"]), "words": "positive" if ts > 0 else "negative", "tone": tone, "text": (s["en"] or s["text"])[:120]})
 
     prog(0.92, "Writing the summary")
     en_all = " ".join(s["en"] for s in segs if s["en"]).strip()

@@ -55,11 +55,12 @@ for q in ['<b>Chat</b> tab: <i>"How many employees does Hari Krishna have?"</i> 
           'Click <b>Add</b> under the chat box, tick <b>Jewellery Business / Sales</b>, then ask <i>"What is the gross margin of sales in 2026?"</i>',
           'Say <i>"I want to download this report"</i> to get an Excel/CSV download card',
           'Click the <b>globe</b> button and ask <i>"Search the web for Savji Dholakia"</i> (web results are added next to your files)',
+          'Open <b>Voice Lab</b>, choose <b>Hindi</b> or <b>Gujarati</b>, upload one of the sample recordings and press <b>Analyse voice</b> (about a minute the first time)',
           'Open <b>How it works</b> and press a tour button to watch a request travel through the system']:
     body.append(Paragraph(q, B, bulletText="•"))
 body.append(Paragraph("How it answers your four areas", H2))
 rows = [[Paragraph(x, TH) for x in ("Area requested", "What you can see in this project")],
-        [Paragraph("<b>Raw footage / voice capture</b>", TC), Paragraph("Microphone dictation types as you speak (browser speech engine, with an automatic fallback to a local Whisper model when the browser blocks it). Audio and video files are transcribed locally with faster-whisper and become searchable.", TC)],
+        [Paragraph("<b>Raw footage / voice capture</b>", TC), Paragraph("Microphone dictation types as you speak, in English, Hindi or Gujarati (browser speech engine, with an automatic fallback to a local Whisper model when the browser blocks it). Audio and video files are transcribed locally with faster-whisper and become searchable. The Voice Lab adds Hindi and Gujarati transcripts with English translation, and the tone, emotion and sentiment of the voice.", TC)],
         [Paragraph("<b>Custom / studio models</b>", TC), Paragraph("This project uses pretrained models (Whisper, hosted LLMs) and is about choosing and orchestrating them: a router ranks models per question (vision, long context, complexity), prefers free efficient ones, and fixes temperature and seed so answers repeat. It does not train models from scratch.", TC)],
         [Paragraph("<b>Voice APIs in a live environment</b>", TC), Paragraph("Deployed on a real server with a domain, HTTPS, sign-in and a persistent volume. Live streaming answers, live dictation, an MCP endpoint for Claude with browser sign-in (OAuth), usage tracking and an activity log.", TC)],
         [Paragraph("<b>Strengths and limits of AI platforms, combined</b>", TC), Paragraph("Local Whisper (private, offline) + hosted LLMs via OpenRouter (strong, rate-limited) + browser speech (instant, blocked in some browsers). Key pool with automatic failover, model fallback on empty or failed replies, answers restricted to the retrieved excerpts with sources, web search only when asked.", TC)]]
@@ -97,13 +98,19 @@ SHOTS = [
     ("data", "5. Any file type, in folders, with a built-in viewer",
      "The Data sources tab holds the files in nested folders. Opening a file shows it in its original form: tables for Excel and CSV, slides, PDFs, images, and players for audio and video.",
      ["Supported: PDF, Word, PowerPoint, Excel/CSV, JSON, text, images, audio and video (up to 50 MB each).", "Audio and video are transcribed locally with Whisper, so their speech becomes searchable text too."]),
-    ("memory", "6. It learns, and you stay in control",
+    ("voice", "6. Voice Lab: Hindi, Gujarati and English",
+     "Record or upload a voice and pick the language. This is a Gujarati review: DocBrain wrote the words in Gujarati script, translated each line to English underneath, and measured how it was said. The timeline shows energy (solid line) and pleasantness (dashed line), with the emotion of each sentence in colour.",
+     ["Transcription uses Whisper in the background; the AI model tidies the spelling, translates to English and scores the sentiment of the words.", "The report is saved to the library, so it is searchable and you can chat about it. Reports export to Markdown, Word and PDF."]),
+    ("tone", "7. Tone of voice, and where it clashes with the words",
+     "A Hindi customer-call recording. The emotion changes through the call (neutral, then sad, then excited), and the orange box points out a place where the words are positive but the voice sounds low and flat: \"everything is fine, I have no complaints\".",
+     ["The tone is measured from pitch, loudness, pace and pauses against this speaker's own average, then combined with the meaning of the words.", "It is an estimate from the audio, not a clinical measure, and the report says so. A summary, key points and action items come with it."]),
+    ("memory", "8. It learns, and you stay in control",
      "After a good answer DocBrain keeps a short dated note (question, answer, sources) so related questions in a new chat start from what it already found. Settings shows every note and lets you delete one, delete all, or switch memory off.",
      ["Each note says where it came from (your documents or the web) and how often it was used.", "A <b>Data &amp; activity</b> page beside it shows what is stored (files, folders, storage) and a log of questions, web searches and uploads that can be switched off or cleared."]),
-    ("mcp", "7. Connect Claude (MCP)",
+    ("mcp", "9. Connect Claude (MCP)",
      "DocBrain is also a tool server for other AI apps through the Model Context Protocol. Settings has the address and ready-to-copy commands for Claude Code and Claude Desktop.",
      ["The app opens a sign-in page in the browser once; after that Claude can search and ask the documents directly.", "Nine tools are offered, including search, read, ask, web search and memory search. The address here shows my local test copy; the live one is https://docbrain.laveyent.com/mcp."]),
-    ("how", "8. A living map of the system",
+    ("how", "10. A living map of the system",
      "The <b>How it works</b> tab draws the architecture. The tour buttons (Ask a question, Add a file, Search the web, Connect an app, Learn from answers) light up the path a request takes, one step at a time, with a short explanation of each step.",
      ["Here the <b>Ask a question</b> tour has reached the Search engine after the Ask API.", "It is a quick way to see how the chat, the search index, the model router and the memory fit together."]),
 ]

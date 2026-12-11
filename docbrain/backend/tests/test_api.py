@@ -1055,8 +1055,19 @@ def test_transcribe_language_param_and_hindi_question_over_english_documents(cli
     # a Hindi question finds the English document through its translation, and the steps say so
     p = tmp_path / "co.txt"; p.write_text("The company was founded in 1992 in Surat by Savji Dholakia and his brothers."); up(client, p)
     add(client, "sk-or-working-0002")
-    monkeypatch.setattr(ai, "complete", lambda system, user, max_tokens=1200, meta=None: "When was the company founded?")
+    monkeypatch.setattr(ai, "complete", lambda system, user, max_tokens=1200, meta=None, **kw: "When was the company founded?")
     monkeypatch.setattr(ai.httpx, "stream", _fake_stream({"sk-or-working-0002": ["कंपनी की स्थापना 1992 में हुई थी। [co.txt]"]}))
     ev = _ask(client, "कंपनी की स्थापना कब हुई?")
     assert any(e.get("type") == "step" and e["title"] == "Translating your question" for e in ev)
     assert "co.txt" in ev[0]["sources"]
+
+
+def test_hindi_question_when_translation_fails_says_so_instead_of_guessing(client, tmp_path, monkeypatch):
+    from app import ai
+    p = tmp_path / "co.txt"; p.write_text("The company was founded in 1992 in Surat."); up(client, p)
+    add(client, "sk-or-working-0002")
+    monkeypatch.setattr(ai, "complete", lambda *a, **k: "")                       # AI busy or at its daily limit
+    monkeypatch.setattr(ai.httpx, "stream", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no AI answer should be requested")))
+    ev = _ask(client, "कंपनी की स्थापना कब हुई?")
+    assert any(e.get("type") == "step" and e["title"] == "Could not translate your question" for e in ev)
+    assert "अनुवाद" in "".join(e.get("text", "") for e in ev)

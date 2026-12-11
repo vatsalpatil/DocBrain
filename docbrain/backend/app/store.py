@@ -73,6 +73,9 @@ def delete_doc(did: int):
         c.execute("DELETE FROM voice_reports WHERE doc_id=?", (did,))
 
 
+# function words of Hindi and Gujarati, so a question in those languages is searched by its content words
+STOP_INDIC = set("की का के कि है हैं था थी थे हुई हुआ हुए और से में पर को ने कब क्या कौन किसने कैसे कहाँ यह वह इस उस एक भी तो ही कर करता करती किया गया गई गए रहा रही रहे "
+                 "છે છો હતો હતી હતા અને ના ની નો નું નાં માં થી પર ને કે કોણ ક્યારે શું કેવી કેવો કેવું આ તે એક પણ કરે કર્યું કરી થયું હતું".split())
 STOP = set("a an the of in on at to for from by with about and or but if is are was were be been am do does did has have had many much it its this that these those "
            "i me my we our you your he she they them his her their what who whom whose which when where why how can could should would will shall may might "
            "tell show give list please also any some there here as into than then so not no yes me us".split())
@@ -81,8 +84,8 @@ STOP = set("a an the of in on at to for from by with about and or but if is are 
 def understand(q: str, c=None) -> tuple[list[str], dict[str, str]]:
     """Words worth searching for (filler removed) plus likely spelling fixes against words that really occur in the documents."""
     import difflib
-    words = [w for w in re.findall(r"[\w']+", q.lower().replace("'s", "")) if w]
-    keep = [w for w in words if w not in STOP and len(w) > 1] or words
+    words = [w for w in re.findall(r"[\w'\u0900-\u097F\u0A80-\u0AFF]+", q.lower().replace("'s", "")) if w]  # keep Hindi and Gujarati vowel signs inside their words
+    keep = [w for w in words if w not in STOP and w not in STOP_INDIC and len(w) > 1] or words
     fixes: dict[str, str] = {}
     unknown = [w for w in keep if len(w) >= 4 and w.isalpha()]
     if unknown:

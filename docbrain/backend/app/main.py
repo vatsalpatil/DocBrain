@@ -443,7 +443,7 @@ def ask_stream(body: Ask):
     scope = _scope(body.folder_id, body.doc_id, body.folder_ids, body.doc_ids)
     # A question in Hindi or Gujarati over English documents: search with an English translation of it as well as the original words.
     script = "hi" if re.search(r"[\u0900-\u097F]", body.question) else "gu" if re.search(r"[\u0A80-\u0AFF]", body.question) else None
-    q_en = ai.complete("Translate the user's question into English. Reply with the translation only, nothing else.", body.question, max_tokens=150) if script and settings.api_key() else ""
+    q_en = ai.complete("Translate the user's question into English. Reply with the translation only, nothing else.", body.question, max_tokens=600, timeout=25, models=3) if script and settings.api_key() else ""
     q_en = q_en.strip().strip('"')[:300]
     query = _retrieval_query(f"{q_en} {body.question}" if q_en else body.question, body.history)
     hits = store.search(query, 5, scope) or (store.sample(scope, 4) if scope else [])  # explicit choice of files = use them even without a word match
@@ -479,6 +479,13 @@ def ask_stream(body: Ask):
         yield step("Understanding your question", ("Key words: " + ", ".join(terms[:8]) if terms else "No specific key words") + (f". Fixed spelling: {', '.join(f'{a} \u2192 {b}' for a, b in fx.items())}" if fx else ""))
         n_docs = len([d for d in store.list_docs() if scope is None or d["id"] in scope])
         yield step("Searching your documents", f"{n_docs} file{'s' if n_docs != 1 else ''}" + (" (all documents)" if scope is None else " in the scope you chose"))
+        if script and not q_en and not hits and settings.api_key():   # the translation did not come back: say so rather than guess
+            yield step("Could not translate your question", "The AI service did not reply (busy, or at its daily limit), so the English documents could not be searched")
+            msg = {"hi": "अभी आपके सवाल का अनुवाद नहीं हो सका, इसलिए अंग्रेज़ी दस्तावेज़ों में खोज नहीं हो पाई। कृपया थोड़ी देर बाद फिर कोशिश करें या अंग्रेज़ी में पूछें।",
+                   "gu": "હમણાં તમારા પ્રશ્નનો અનુવાદ થઈ શક્યો નહીં, તેથી અંગ્રેજી દસ્તાવેજોમાં શોધ થઈ શકી નહીં. કૃપા કરીને થોડી વાર પછી ફરી પ્રયત્ન કરો અથવા અંગ્રેજીમાં પૂછો."}[script]
+            yield ev({"type": "token", "text": msg})
+            yield ev({"type": "done", "model": None, "reason": None, "key": None, "tokens": 0, "switched": 0, "skipped": 0, "images": 0, "cited": []})
+            return
         if not hits:
             yield step("No matching passages", "Nothing in your files matches, so I will answer as a general assistant")
         if mem_hits:

@@ -272,17 +272,18 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
     raise last or NoKeys()
 
 
-def complete(system: str, user: str, max_tokens: int = 1200, meta: dict | None = None) -> str:
+def complete(system: str, user: str, max_tokens: int = 1200, meta: dict | None = None, timeout: float = 120, models: int = 4) -> str:
     """One non-streaming reply for small jobs (translation, tidying a transcript, summaries). Same key pool and model failover as the chat.
     Returns "" when no key is set or no model could answer, so callers can fall back."""
     if not settings.api_key():
         return ""
     meta = meta if meta is not None else {}
+    max_tokens = max(max_tokens, 1000)  # some free models spend part of the allowance on hidden reasoning and would otherwise return nothing
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    for choice in plan_models(user[:400], [], None, [])[:4]:
+    for choice in plan_models(user[:400], [], None, [])[:models]:
         for k in settings.candidates():
             try:
-                r = httpx.post(URL, timeout=120, headers={"Authorization": f"Bearer {k['key']}"},
+                r = httpx.post(URL, timeout=timeout, headers={"Authorization": f"Bearer {k['key']}"},
                                json={"model": choice["id"], "messages": msgs, "max_tokens": max_tokens, "temperature": 0, "top_p": 1, "seed": 7, "reasoning": {"effort": "low"}})
                 r.raise_for_status()
                 data = r.json()

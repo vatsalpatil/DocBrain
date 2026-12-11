@@ -50,6 +50,7 @@ class Cam:
     """Collects screencast frames (jpeg + timestamp) for one page."""
     def __init__(self, page):
         self.page, self.frames, self.cdp = page, [], None
+        self.speed: list[tuple[float, float, float]] = []   # (from, to, factor): long waits for the AI are shown time-lapsed
 
     async def start(self):
         self.cdp = await self.page.context.new_cdp_session(self.page)
@@ -68,7 +69,15 @@ class Cam:
         try: await self.cdp.send("Page.stopScreencast")
         except Exception: pass
 
-    def clip(self, t0: float, t1: float, out: str):
+    def factor(self, t: float) -> float:
+        return next((f for a, b, f in self.speed if a <= t < b), 1.0)
+
+    def eff(self, t0: float) -> float:
+        """Seconds of finished video since t0 (real time minus what the time-lapse saved)."""
+        now = time.time()
+        return (now - t0) - sum((min(b, now) - max(a, t0)) * (1 - 1 / f) for a, b, f in self.speed if min(b, now) > max(a, t0))
+
+    def clip(self, t0: float, t1: float, out: str) -> float:
         """Writes frames between t0 and t1 (epoch seconds) as a 30 fps mp4."""
         d = os.path.join(WORK, "frames", os.path.basename(out)[:-4]); os.makedirs(d, exist_ok=True)
         for f in os.listdir(d): os.remove(os.path.join(d, f))
@@ -77,18 +86,20 @@ class Cam:
         prev = [x for x in sel if x[0] <= t0]
         start_ix = sel.index(prev[-1]) if prev else 0
         sel = sel[start_ix:]
-        lines = []
+        lines, total = [], 0.0
         for i, (t, b) in enumerate(sel):
             with open(os.path.join(d, f"{i:05d}.jpg"), "wb") as f: f.write(b)
             nxt = sel[i + 1][0] if i + 1 < len(sel) else t1
             a = max(t, t0)
-            lines.append(f"file '{i:05d}.jpg'\nduration {max(0.001, min(nxt, t1) - a):.4f}")
+            total += max(0.001, min(nxt, t1) - a) / self.factor(a)
+            lines.append(f"file '{i:05d}.jpg'\nduration {max(0.001, min(nxt, t1) - a) / self.factor(a):.4f}")
         lines.append(f"file '{len(sel) - 1:05d}.jpg'")
         with open(os.path.join(d, "list.txt"), "w") as f: f.write("\n".join(lines))
         subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", os.path.join(d, "list.txt"), "-vf", f"fps=30,scale={OW}:{OH}:flags=lanczos,format=yuv420p",
                         "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-r", "30", out], check=True)
         for f in os.listdir(d):
             if f.endswith(".jpg"): os.remove(os.path.join(d, f))
+        return total
 
 
 # ---------- helpers (all waits go through the page so screencast events keep flowing) ----------
@@ -113,6 +124,18 @@ async def ask(pg, text, delay=48):
     await pg.keyboard.type(text, delay=delay)
     await pause(pg, 0.5)
     await pg.keyboard.press("Enter")
+    return time.time()
+
+
+async def first_text(pg, cam, t_send):
+    """Waits until the answer starts to appear. A long wait for a slow AI model is shown time-lapsed so the video stays watchable."""
+    try:
+        await pg.wait_for_function("() => document.querySelectorAll('.md p:not([class])').length > 0", timeout=150000)
+    except Exception:
+        pass
+    t1 = time.time()
+    if t1 - t_send > 12:
+        cam.speed.append((t_send + 8, t1 - 0.8, 6.0))
 
 
 async def wait_answer(pg, seconds=100):
@@ -162,7 +185,7 @@ async def sc_data(pg, rec):
     await pg.keyboard.press("Escape"); await pause(pg, 0.9)
     await click(pg, pg.get_by_role("region", name="Files").get_by_role("button", name="Preview 03f_facts_and_figures.md"), 3.0)
     await pg.keyboard.press("Escape"); await pause(pg, 0.8)
-    await pause(pg, max(0.1, need("data", 0.6) - (time.time() - t0)))
+    await pause(pg, max(0.1, need("data", 0.6) - rec.eff(t0)))
     return {"data": (t0, time.time())}
 
 
@@ -170,10 +193,11 @@ async def sc_chat(pg, rec):
     await pg.goto(APP); await pause(pg, 1.4)
     t0 = time.time()
     await cap(pg, "Ask in plain language · watch the steps · sources on every answer")
-    await ask(pg, "How many employees does Hari Krishna have, and how much does it produce per month?")
+    ts = await ask(pg, "How many employees does Hari Krishna have, and how much does it produce per month?")
+    await first_text(pg, rec, ts)
     await wait_answer(pg)
     await smooth_scroll(pg, "[aria-live=polite]", 5000, 1.5)
-    await pause(pg, max(0.1, need("chat", 0.5) - (time.time() - t0)))
+    await pause(pg, max(0.1, need("chat", 0.5) - rec.eff(t0)))
     return {"chat": (t0, time.time())}
 
 
@@ -185,12 +209,13 @@ async def sc_scope(pg, rec):
     await click(pg, pg.locator('button[aria-label="Open Jewellery Business"]'), 0.9)
     await click(pg, pg.locator('div[role=option]:has-text("Sales") >> button >> nth=1'), 0.8)
     await click(pg, pg.get_by_role("button", name="Done"), 0.7)
-    await ask(pg, "What is the gross margin of sales in 2026?")
+    ts = await ask(pg, "What is the gross margin of sales in 2026?")
+    await first_text(pg, rec, ts)
     await wait_answer(pg)
     await smooth_scroll(pg, "[aria-live=polite]", 5000, 1.5)
     await pause(pg, 1.0)
     t1 = time.time()
-    await pause(pg, max(0.1, need("scope", 0.6) - (t1 - t0)))
+    await pause(pg, max(0.1, need("scope", 0.6) - rec.eff(t0)))
     t_mid = time.time()
     # download: same page, next narration block
     await cap(pg, "Excel or CSV by default · other formats on request")
@@ -199,7 +224,7 @@ async def sc_scope(pg, rec):
     await smooth_scroll(pg, "[aria-live=polite]", 9000, 1.2)
     await pause(pg, 1.0)
     await click(pg, pg.get_by_role("button", name="Need another format?"), 1.0)
-    await pause(pg, max(0.1, need("download", 0.5) - (time.time() - t_mid)))
+    await pause(pg, max(0.1, need("download", 0.5) - (rec.eff(t_mid))))
     return {"scope": (t0, t_mid), "download": (t_mid, time.time())}
 
 
@@ -208,11 +233,12 @@ async def sc_web(pg, rec):
     t0 = time.time()
     await cap(pg, "Web search when you ask")
     await click(pg, pg.locator('button[aria-label="Search the web too"]'), 0.8)
-    await ask(pg, "Search the web for Savji Dholakia and what he is known for")
+    ts = await ask(pg, "Search the web for Savji Dholakia and what he is known for")
+    await first_text(pg, rec, ts)
     await wait_answer(pg)
     await smooth_scroll(pg, "[aria-live=polite]", 5000, 1.5)
     await pause(pg, 1.0)
-    await pause(pg, max(0.1, need("web", 0.5) - (time.time() - t0)))
+    await pause(pg, max(0.1, need("web", 0.5) - rec.eff(t0)))
     return {"web": (t0, time.time())}
 
 
@@ -220,10 +246,10 @@ async def sc_memory(pg, rec):
     await pg.goto(APP); await pause(pg, 1.2)
     t0 = time.time()
     await cap(pg, "Learns from answers · you stay in control")
-    await click(pg, pg.get_by_role("button", name="Settings"), 1.0)
+    await click(pg, pg.locator('aside >> button:has-text("Settings")'), 1.0)
     await click(pg, pg.get_by_role("button", name="Memory").first, 3.6)
     await click(pg, pg.get_by_role("button", name="Data & activity").first, 4.0)
-    await pause(pg, max(0.1, need("memory", 0.6) - (time.time() - t0)))
+    await pause(pg, max(0.1, need("memory", 0.6) - rec.eff(t0)))
     return {"memory": (t0, time.time())}
 
 
@@ -231,10 +257,10 @@ async def sc_mcp(pg, rec):
     await pg.goto(APP); await pause(pg, 1.2)
     t0 = time.time()
     await cap(pg, "Connect Claude with one address")
-    await click(pg, pg.get_by_role("button", name="Settings"), 1.0)
+    await click(pg, pg.locator('aside >> button:has-text("Settings")'), 1.0)
     await click(pg, pg.get_by_role("button", name="MCP").first, 2.8)
     await smooth_scroll(pg, None, 520, 3.2)
-    await pause(pg, max(0.1, need("mcp", 0.6) - (time.time() - t0)))
+    await pause(pg, max(0.1, need("mcp", 0.6) - rec.eff(t0)))
     return {"mcp": (t0, time.time())}
 
 
@@ -245,11 +271,68 @@ async def sc_how(pg, rec):
     await click(pg, pg.get_by_role("button", name="How it works"), 1.6)
     await smooth_scroll(pg, None, 110, 1.0)
     await click(pg, pg.get_by_role("button", name="Ask a question", exact=True), 0.5)
-    await pause(pg, max(0.1, need("how", 0.6) - (time.time() - t0)))
+    await pause(pg, max(0.1, need("how", 0.6) - rec.eff(t0)))
     return {"how": (t0, time.time())}
 
 
-SCENES = {"title": sc_title, "data": sc_data, "chat": sc_chat, "scope": sc_scope, "web": sc_web, "memory": sc_memory, "mcp": sc_mcp, "how": sc_how, "outro": sc_outro}
+MAIN = "div.overflow-auto.pb-3"   # the scrolling content area of the Voice Lab page
+
+
+async def sc_voice(pg, rec):
+    await pg.goto(APP); await pause(pg, 1.2)
+    t0 = time.time()
+    await cap(pg, "Hindi · Gujarati · English: words in their own script, plus English")
+    await click(pg, pg.get_by_role("button", name="Voice Lab"), 1.0)
+    await click(pg, pg.get_by_role("radio", name="हिन्दी"), 0.9)
+    await click(pg, pg.get_by_role("radio", name="ગુજરાતી"), 0.9)
+    await click(pg, pg.locator("select"), 0.4)
+    await pg.locator("select").select_option(label="gujarati_review.mp3"); await pause(pg, 1.2)
+    await pg.wait_for_selector("text=Overall tone of voice")
+    await smooth_scroll(pg, MAIN, 640, 2.6)
+    await pause(pg, 2.2)
+    await smooth_scroll(pg, MAIN, 1300, 2.4)
+    await pause(pg, max(0.1, need("voice", 0.6) - rec.eff(t0)))
+    return {"voice": (t0, time.time())}
+
+
+async def sc_tone(pg, rec):
+    await pg.goto(APP); await pause(pg, 1.2)
+    await click(pg, pg.get_by_role("button", name="Voice Lab"), 1.0)
+    await pg.locator("select").select_option(label="call.mp3"); await pg.wait_for_selector("text=Overall tone of voice"); await pause(pg, 0.8)
+    t0 = time.time()
+    await cap(pg, "Tone of voice: emotion for every sentence, and where it clashes with the words")
+    await smooth_scroll(pg, MAIN, 150, 1.4)
+    await pause(pg, 1.2)
+    await smooth_scroll(pg, MAIN, 560, 1.8)
+    svg = pg.locator('svg[aria-label="Emotion over time"]')
+    box = await svg.bounding_box()
+    for frac in (0.12, 0.38, 0.62, 0.9):                       # click along the timeline: the playhead jumps
+        await pg.mouse.move(box["x"] + box["width"] * frac, box["y"] + box["height"] / 2, steps=18)
+        await pg.mouse.down(); await pause(pg, 0.08); await pg.mouse.up(); await pause(pg, 1.1)
+    await smooth_scroll(pg, MAIN, 980, 2.2)
+    await pause(pg, 2.0)
+    await smooth_scroll(pg, MAIN, 1500, 2.2)
+    await pause(pg, max(0.1, need("tone", 0.6) - rec.eff(t0)))
+    return {"tone": (t0, time.time())}
+
+
+async def sc_hindiq(pg, rec):
+    await pg.goto(APP); await pause(pg, 1.4)
+    t0 = time.time()
+    await cap(pg, "Ask in Hindi or Gujarati, get the answer in your language")
+    await click(pg, pg.get_by_role("button", name="Speech language", exact=False), 0.7)
+    await click(pg, pg.get_by_role("menuitemradio", name="हिन्दी"), 0.7)
+    ts = await ask(pg, "कंपनी की स्थापना कब हुई और किसने की?", delay=70)
+    await first_text(pg, rec, ts)
+    await wait_answer(pg)
+    await smooth_scroll(pg, "[aria-live=polite]", 5000, 1.2)
+    await move(pg, pg.get_by_role("button", name="Read the answer aloud"))
+    await pause(pg, 1.0)
+    await pause(pg, max(0.1, need("hindiq", 0.5) - rec.eff(t0)))
+    return {"hindiq": (t0, time.time())}
+
+
+SCENES = {"title": sc_title, "data": sc_data, "chat": sc_chat, "scope": sc_scope, "web": sc_web, "voice": sc_voice, "tone": sc_tone, "hindiq": sc_hindiq, "memory": sc_memory, "mcp": sc_mcp, "how": sc_how, "outro": sc_outro}
 
 
 async def main(names):
@@ -268,9 +351,9 @@ async def main(names):
                 await cam.stop()
             for sub, (a, b) in marks.items():
                 out = os.path.join(CLIPS, f"{sub}.mp4")
-                cam.clip(a, b, out)
-                json.dump({"len": round(b - a, 2)}, open(os.path.join(CLIPS, f"{sub}.json"), "w"))
-                print("  clip", sub, round(b - a, 1), "s", flush=True)
+                L = cam.clip(a, b, out)
+                json.dump({"len": round(L, 2)}, open(os.path.join(CLIPS, f"{sub}.json"), "w"))
+                print("  clip", sub, round(L, 1), "s (real", round(b - a, 1), "s)", flush=True)
             await ctx.close()
         await browser.close()
 
