@@ -97,7 +97,7 @@ Tools: `list_folders`, `list_documents`, `search_documents`, `read_document`, `a
 ## 7. Good to know
 
 - **Web search:** click the globe button beside the chat box, or say "search the web for ...".
-- **Audio and video files** are turned into text with a local speech model. The first one downloads the model (about 150 MB). Having `ffmpeg` installed helps: https://ffmpeg.org/download.html.
+- **Audio and video files** are turned into text with a local speech model. The first one downloads the model (about 150 MB). Hindi and Gujarati use a larger model (about 460 MB, downloaded the first time you use the **Voice Lab**), and its "High accuracy" switch a still larger one (about 1.5 GB). The Voice Lab also shows the tone of voice. Having `ffmpeg` installed helps: https://ffmpeg.org/download.html.
 - **Where your data lives:** in `docbrain/backend/` (`docbrain.db`, `uploads/`, `settings.json`). Back up that folder to keep it. It is not uploaded to git.
 - **Privacy:** your files stay on your computer. Only your question and the matching snippets go to the AI service, and the web is searched only when you ask.
 - **Sample data:** `docbrain/samples/` has a Hari Krishna Exports knowledge base and a bulk sales data generator. Load the knowledge base with `python samples/make_hk_kb.py --upload` while the app is running.

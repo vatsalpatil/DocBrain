@@ -49,6 +49,20 @@ python run.py --mcp-config        # prints ready-to-paste commands with the righ
 Tools: `list_folders`, `list_documents`, `search_documents`, `read_document`, `ask_documents`, `document_insights`, `search_memory`, `web_search`, `ingest_file`.
 Only `ask_documents` needs an OpenRouter key. Hosted at a public address? Set `DOCBRAIN_PASSWORD` and MCP apps get a browser sign-in page (see below).
 
+## Voice Lab: Hindi, Gujarati, English and tone of voice
+
+Open the **Voice Lab** tab, pick the language (or let it detect), then record, upload, or choose a recording from your library. You get:
+
+- the **transcript in its own script** (Hindi in Devanagari, Gujarati in Gujarati script) and an **English translation**
+- **how it was said**: pitch, loudness, pace and pauses per segment against the speaker's own average, combined with the sentiment of the words into one emotion per segment
+  (Excited, Positive, Calm, Neutral, Negative, Sad, Tense), an emotion timeline, and a check where the tone and the words disagree
+- a **summary, key points and action items**, a click-to-play bilingual transcript, export to Markdown/Word/PDF, and a searchable copy saved to your library (you can chat about it)
+
+Also: dictation in the chat in Hindi or Gujarati (language picker beside the microphone), questions in Hindi or Gujarati over English documents (answered in your language), a **Listen** button that reads an answer aloud, and Hindi/Gujarati audio in uploads gets an English translation added to its searchable text.
+
+The AI key improves it (spelling fixes, better translation, sentiment, summary); without one it still transcribes, translates with Whisper and measures tone. Tone is an estimate from the audio, not a clinical measure.
+Models: `WHISPER_MODEL_MULTI` (default `small`) for Hindi, Gujarati and other languages, `WHISPER_MODEL_ACCURATE` (default `medium`) for the "High accuracy" switch, `WHISPER_MODEL` (default `base`) for quick English dictation. They download on first use (about 150 MB, 460 MB and 1.5 GB).
+
 ## What it does
 
 - **Chat** – answers grounded in your files with source badges, tables, KPI cards, charts and diagrams; you watch the steps it takes; it can search the web (globe button) and remembers what it learned.
