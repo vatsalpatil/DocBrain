@@ -1096,3 +1096,11 @@ def test_voice_polishing_starts_while_whisper_is_still_transcribing(monkeypatch)
     r = voice.build_report("x.wav", "long.wav")
     assert calls and calls[0][1] < 26                      # the first batch left before transcription finished
     assert sum(c[0] for c in calls) == 26 and len(r["segments"]) == 26 and r["segments"][25]["en"] == "sentence 5"
+
+
+def test_pdf_export_keeps_gujarati_and_hindi_letters():
+    import pymupdf
+    from app import export
+    pdf = export.to_pdf("# Report\n\n[00:00] નમસ્તે, મારો ઓર્ડર\n\n[00:04] नमस्ते, मैंने ऑर्डर दिया\n\nplain english")
+    text = pymupdf.open(stream=pdf)[0].get_text()
+    assert "નમસ્તે" in text and "नमस्ते" in text and "plain english" in text          # real glyphs, not black boxes

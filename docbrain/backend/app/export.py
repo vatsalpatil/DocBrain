@@ -138,13 +138,30 @@ def to_docx(md: str) -> bytes:
     return buf.getvalue()
 
 
+_FONTS = {"gu": ("NotoGujarati", "NotoSansGujarati-Regular.ttf", "\u0a80", "\u0aff"), "hi": ("NotoDevanagari", "NotoSansDevanagari-Regular.ttf", "\u0900", "\u097f")}
+
+
+def _indic_markup(text: str) -> str:
+    """Wraps Gujarati and Devanagari runs in a font that has those letters (the built-in PDF fonts show them as black boxes). Text is already HTML-escaped."""
+    import os
+    import re
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    for name, fn, lo, hi in _FONTS.values():
+        if re.search(f"[{lo}-{hi}]", text):
+            if name not in pdfmetrics.getRegisteredFontNames():
+                pdfmetrics.registerFont(TTFont(name, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts", fn)))
+            text = re.sub(f"[{lo}-{hi}][{lo}-{hi}\\s,.\u0964\u0965]*[{lo}-{hi}]|[{lo}-{hi}]", lambda m, n=name: f'<font name="{n}">{m.group(0)}</font>', text)
+    return text
+
+
 def to_pdf(md: str) -> bytes:
     from reportlab.lib import colors
     from reportlab.lib.pagesizes import A4
     from reportlab.lib.styles import getSampleStyleSheet
     from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
     st = getSampleStyleSheet()
-    esc = lambda t: html.escape(_plain(t))
+    esc = lambda t: _indic_markup(html.escape(_plain(t)))
     story = []
     for b in blocks(md):
         if b[0] == "h":
