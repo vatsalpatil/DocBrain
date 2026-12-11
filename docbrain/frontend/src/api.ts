@@ -156,7 +156,10 @@ export type VoiceReport = {
   mismatches: { index: number; time: string; words: string; tone: string; text: string }[]
   summary: string; key_points: string[]; action_items: string[]; topics: string[]; segments: VoiceSegment[]; note: string; markdown: string
 }
-export type VoiceJob = { status: 'running' | 'done' | 'error'; progress: number; stage: string; error?: string; report?: VoiceReport; name?: string }
+export type VoiceJob = {
+  status: 'running' | 'done' | 'error'; progress: number; stage: string; error?: string; report?: VoiceReport; name?: string; elapsed?: number; duration?: number; model?: string
+  partial?: { start: number; end: number; text: string }[]; model_status?: { stage?: string; progress?: number; mb?: number; total_mb?: number; model?: string }
+}
 export const startVoiceJob = (body: { file?: Blob; fileName?: string; docId?: number; language: string; accuracy: string; translate: boolean; save: boolean }) => {
   const f = new FormData()
   if (body.file) f.append('file', body.file, body.fileName ?? 'recording.webm')
@@ -166,3 +169,8 @@ export const startVoiceJob = (body: { file?: Blob; fileName?: string; docId?: nu
 }
 export const getVoiceJob = (id: string) => fetch(`/api/voice/jobs/${id}`).then(j<VoiceJob>)
 export const getDocVoice = (id: number) => fetch(`/api/documents/${id}/voice`).then(j<VoiceReport>)
+/** Start loading (and the first time, downloading) the speech model while the person is still choosing options. */
+export const warmupVoice = (language: string, accuracy: string) => {
+  const f = new FormData(); f.append('language', language); f.append('accuracy', accuracy)
+  return fetch('/api/voice/warmup', { method: 'POST', body: f }).then(j<{ model: string; cached: boolean }>)
+}

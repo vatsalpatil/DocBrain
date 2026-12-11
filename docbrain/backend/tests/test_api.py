@@ -1071,3 +1071,28 @@ def test_hindi_question_when_translation_fails_says_so_instead_of_guessing(clien
     ev = _ask(client, "कंपनी की स्थापना कब हुई?")
     assert any(e.get("type") == "step" and e["title"] == "Could not translate your question" for e in ev)
     assert "अनुवाद" in "".join(e.get("text", "") for e in ev)
+
+
+def test_voice_polishing_starts_while_whisper_is_still_transcribing(monkeypatch):
+    import json as _j
+    import numpy as np
+    from app import live_stt, settings, voice
+    segs = [{"start": float(i * 2), "end": float(i * 2 + 2), "text": f"वाक्य {i}"} for i in range(26)]
+    monkeypatch.setattr(voice, "decode", lambda p: np.concatenate([_voiced(220, 0.2, 2.0)] * 26))
+    monkeypatch.setattr(settings, "api_key", lambda: "k")
+    calls = []
+    def fake_polish(texts, lang, translate):
+        calls.append((len(texts), len(sent_final)))      # how many segments Whisper had produced when this batch started
+        return [{"native": t, "en": f"sentence {t[-1]}", "sentiment": 0.1} for t in texts]
+    sent_final = []
+    monkeypatch.setattr(voice, "polish_chunk", fake_polish)
+    monkeypatch.setattr(voice, "ai_summary", lambda *a, **k: None)
+    def fake_analyze(path, on_event=None, **kw):
+        for i, sg in enumerate(segs):
+            sent_final.append(sg)
+            on_event({"stage": "transcribe", "progress": (i + 1) / len(segs), "segment": sg, "language": "hi"})
+        return {"text": "x", "segments": segs, "language": "hi", "language_probability": 0.9, "duration": 52.0}
+    monkeypatch.setattr(live_stt, "analyze", fake_analyze)
+    r = voice.build_report("x.wav", "long.wav")
+    assert calls and calls[0][1] < 26                      # the first batch left before transcription finished
+    assert sum(c[0] for c in calls) == 26 and len(r["segments"]) == 26 and r["segments"][25]["en"] == "sentence 5"

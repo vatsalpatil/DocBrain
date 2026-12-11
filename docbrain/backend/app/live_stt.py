@@ -23,6 +23,7 @@ class SttWorker:
         self.proc: subprocess.Popen | None = None
         self.lines: "queue.Queue[str]" = queue.Queue()
         self.ready = False
+        self.status: dict = {}            # latest stage event (model download / load / transcribe), readable while another call holds the lock
 
     @staticmethod
     def _reader(p: subprocess.Popen, q: "queue.Queue[str]") -> None:
@@ -55,29 +56,42 @@ class SttWorker:
                     self._start()
         threading.Thread(target=go, daemon=True).start()
 
+    def _final(self, msg: dict) -> bool:
+        return not ("stage" in msg or ("progress" in msg and "text" not in msg))
+
+    def _wait(self, timeout: float, on_event):
+        """Reads messages until the final answer, passing stage and progress events on."""
+        while True:
+            msg = self._next(timeout)
+            if self._final(msg):
+                self.status = {}
+                return msg
+            self.status = {k: v for k, v in msg.items() if k != "segment"}
+            if on_event:
+                on_event(msg)
+
+    def _ensure_ready(self, timeout: float):
+        if not self._alive():
+            self._start()
+        if not self.ready:  # first use of this process: wait for the default model to load (it may have to be downloaded)
+            while not self._next(max(timeout, 600)).get("ready"):
+                pass
+            self.ready = True
+
     def run(self, path: str, *, language: str | None = None, task: str = "transcribe", model: str | None = None, timeout: float = 120,
-            on_progress: Callable[[float], None] | None = None) -> dict:
-        """One recording -> {text, segments, language, language_probability, duration}."""
-        req = {"path": path, "task": task, **({"language": language} if language else {}), **({"model": model} if model else {})}
+            on_progress: Callable[[float], None] | None = None, on_event: Callable[[dict], None] | None = None, vad: bool = False, beam: int = 1) -> dict:
+        """One recording -> {text, segments, language, language_probability, duration}. on_event gets download/load/transcribe events (with the segment text)."""
+        req = {"path": path, "task": task, "beam": beam, **({"vad": True} if vad else {}), **({"language": language} if language else {}), **({"model": model} if model else {})}
+        cb = on_event or ((lambda m: on_progress(m["progress"])) if on_progress else None)
         with self.lock:
             for attempt in (0, 1):
-                if not self._alive():
-                    self._start()
                 try:
-                    if not self.ready:  # first use of this process: wait for the default model to load (it may have to be downloaded)
-                        while not self._next(max(timeout, 600)).get("ready"):
-                            pass
-                        self.ready = True
+                    self._ensure_ready(timeout)
                     self.proc.stdin.write(json.dumps(req) + "\n"); self.proc.stdin.flush()  # type: ignore[union-attr]
-                    while True:
-                        msg = self._next(max(timeout, 600) if model not in (None, "base") else timeout)  # a bigger model may download first
-                        if "progress" in msg:
-                            if on_progress:
-                                on_progress(msg["progress"])
-                            continue
-                        if "error" in msg:
-                            raise RuntimeError(msg["error"])
-                        return msg
+                    msg = self._wait(max(timeout, 600) if model not in (None, "base") else timeout, cb)   # a bigger model may download first
+                    if "error" in msg:
+                        raise RuntimeError(msg["error"])
+                    return msg
                 except (queue.Empty, OSError, RuntimeError) as e:
                     if self.proc is not None:
                         try: self.proc.kill()
@@ -85,6 +99,20 @@ class SttWorker:
                     if attempt:
                         raise RuntimeError(f"Transcription failed: {e}") from e
         return {}
+
+    def preload(self, model: str, on_event: Callable[[dict], None] | None = None, timeout: float = 1800) -> None:
+        """Download (if needed) and load a model now, so the first real request does not wait for it."""
+        with self.lock:
+            self._ensure_ready(timeout)
+            self.proc.stdin.write(json.dumps({"preload": model}) + "\n"); self.proc.stdin.flush()  # type: ignore[union-attr]
+            while True:
+                msg = self._next(timeout)
+                if "preloaded" in msg or "error" in msg:
+                    self.status = {}
+                    return
+                self.status = {k: v for k, v in msg.items() if k != "segment"}
+                if on_event:
+                    on_event(msg)
 
 
 live = SttWorker()
@@ -106,3 +134,7 @@ def analyze(path: str, **kw) -> dict:
     kw.setdefault("model", os.getenv("WHISPER_MODEL_MULTI", "small"))
     kw.setdefault("timeout", 1800)
     return batch.run(path, **kw)
+
+
+def preload(model: str) -> None:
+    batch.preload(model)

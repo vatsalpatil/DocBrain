@@ -1,6 +1,6 @@
 import { AudioLines, FileAudio, Library, Loader2, Mic, Square, Upload } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getDocVoice, getVoiceJob, startVoiceJob, type Doc, type VoiceReport as Report } from '@/api'
+import { getDocVoice, getVoiceJob, startVoiceJob, warmupVoice, type Doc, type VoiceJob, type VoiceReport as Report } from '@/api'
 import { VoiceReport } from '@/components/VoiceReport'
 import { Waveform } from '@/components/Waveform'
 import { Button } from '@/components/ui/button'
@@ -19,7 +19,10 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
   const [save, setSave] = useState(true)
   const [blob, setBlob] = useState<{ b: Blob; name: string } | null>(null)
   const [docId, setDocId] = useState<number | ''>('')
-  const [job, setJob] = useState<{ id: string; progress: number; stage: string; since: number } | null>(null)
+  const [job, setJob] = useState<({ id: string; since: number } & Partial<VoiceJob> & { progress: number; stage: string }) | null>(null)
+  const [pct, setPct] = useState(0)                      // the percentage shown: eases towards the real progress and creeps slowly between updates
+  const [now, setNow] = useState(Date.now())
+  const [model, setModel] = useState<{ model: string; cached: boolean } | null>(null)
   const [report, setReport] = useState<Report | null>(null)
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [err, setErr] = useState('')
@@ -68,7 +71,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
       const url = docId !== '' ? `/api/documents/${docId}/file` : blob ? URL.createObjectURL(blob.b) : null
       setAudioUrl(url)
       const { job_id } = await startVoiceJob({ file: docId === '' ? blob?.b : undefined, fileName: blob?.name, docId: docId === '' ? undefined : docId, language: lang, accuracy: accurate ? 'accurate' : 'fast', translate, save })
-      setJob({ id: job_id, progress: 0, stage: 'Starting', since: Date.now() })
+      setJob({ id: job_id, progress: 0, stage: 'Starting', since: Date.now() }); setPct(0)
     } catch (e) { setErr((e as Error).message) }
   }
 
@@ -79,12 +82,36 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
       try {
         const j = await getVoiceJob(job.id)
         if (!live) return
-        if (j.status === 'running') setJob((o) => o && { ...o, progress: j.progress, stage: j.stage })
+        if (j.status === 'running') setJob((o) => o && { ...o, progress: j.progress, stage: j.stage, partial: j.partial ?? o.partial, model_status: j.model_status, duration: j.duration ?? o.duration, elapsed: j.elapsed })
         else { window.clearInterval(t); setJob(null); if (j.status === 'done' && j.report) { setReport(j.report); if (j.report.doc_id) { setAudioUrl((u) => u ?? `/api/documents/${j.report!.doc_id}/file`); onSaved() } } else setErr(j.error || 'The analysis failed.') }
       } catch (e) { window.clearInterval(t); setJob(null); setErr((e as Error).message) }
     }, 1000)
     return () => { live = false; window.clearInterval(t) }
   }, [job?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // start loading the speech model as soon as the options are chosen, so Analyse starts at once
+  useEffect(() => {
+    const t = window.setTimeout(() => { warmupVoice(lang, accurate ? 'accurate' : 'fast').then(setModel).catch(() => {}) }, 350)
+    return () => window.clearTimeout(t)
+  }, [lang, accurate])
+  useEffect(() => {
+    if (!job) { setPct(0); return }
+    let raf = 0, last = performance.now()
+    const tick = (t: number) => {
+      const dt = Math.min(0.1, (t - last) / 1000); last = t
+      setPct((p) => {
+        const target = (job.progress ?? 0) * 100
+        if (p < target) return Math.min(99.4, Math.min(target, p + Math.max(25 * dt, (target - p) * 6 * dt)))
+        // while the speech engine works on the first stretch there is nothing to report, so move on a time estimate (about 0.45 s of work per second of audio) up to 30%
+        const waiting = /^(Preparing|Loading|Transcribing)/.test(job.stage ?? '') && !job.partial?.length
+        if (waiting && p < 30) return p + (26 / Math.max(6, (job.duration ?? 20) * 0.45)) * dt
+        return p < target + 4 ? Math.min(99.4, p + 0.9 * dt) : p
+      })
+      setNow(Date.now()); raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [job?.id, job?.progress]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = !rec && !job && (blob || docId !== '')
   return (
@@ -135,16 +162,32 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
           <span className="flex-1" />
           <Button onClick={analyse} disabled={!ready} className="gap-2"><AudioLines className="size-4" />Analyse voice</Button>
         </div>
+        {model && !job && <p className="text-xs text-muted-foreground">{model.cached ? 'Speech model ready on this server.' : `The first analysis downloads the speech model once (${accurate ? 'about 1.5 GB' : lang === 'en' ? 'about 150 MB' : 'about 460 MB'}), then it is instant. It is being prepared now.`}</p>}
         {err && <p role="alert" className="text-sm text-red-400">{err}</p>}
       </div>
 
-      {job && (
-        <div className="glass rounded-2xl border border-border p-5" role="status" aria-live="polite">
-          <p className="flex items-center gap-2 text-sm font-medium"><Loader2 className="size-4 animate-spin text-accent" />{job.stage}…</p>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-gradient-to-r from-primary to-accent transition-all duration-500" style={{ width: `${Math.max(4, job.progress * 100)}%` }} /></div>
-          <p className="mt-2 text-xs text-muted-foreground">The first analysis after a restart loads the speech model, which can take a minute. {accurate ? 'High accuracy is on, so this is slower.' : ''}</p>
-        </div>
-      )}
+      {job && (() => {
+        const secs = Math.max(0, Math.round((now - job.since) / 1000)), p = Math.round(pct)
+        const left = pct >= 12 && secs >= 4 ? Math.max(1, Math.round(secs * (100 - pct) / pct)) : null
+        const ms = job.model_status, dl = ms?.stage === 'download' && ms.total_mb ? `Downloading the speech model, one time only: ${ms.mb} of ${ms.total_mb} MB` : null
+        return (
+          <div className="glass rounded-2xl border border-border p-5" role="status" aria-live="polite">
+            <div className="flex items-end justify-between gap-4">
+              <div className="min-w-0"><p className="flex items-center gap-2 text-sm font-medium"><Loader2 className="size-4 shrink-0 animate-spin text-accent" /><span className="truncate">{dl ?? `${job.stage}…`}</span></p>
+                <p className="mt-1 text-xs text-muted-foreground">{secs}s elapsed{left ? ` · about ${left}s left` : ''}{job.duration ? ` · ${Math.round(job.duration)}s of audio` : ''}</p></div>
+              <p className="text-4xl font-bold tabular-nums leading-none"><span className="gradient-text">{p}</span><span className="text-xl text-muted-foreground">%</span></p>
+            </div>
+            <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={p}><div className="h-full rounded-full bg-gradient-to-r from-primary to-accent" style={{ width: `${Math.max(2, pct)}%` }} /></div>
+            {!!job.partial?.length && (
+              <div className="mt-4 rounded-xl border border-border bg-background/40 p-3">
+                <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Live transcript</p>
+                <ul className="max-h-40 space-y-1 overflow-auto text-sm">{job.partial.slice(-8).map((s, i) => <li key={i} className="flex gap-2"><span className="shrink-0 font-mono text-xs text-muted-foreground">{mmss(s.start)}</span><span>{s.text}</span></li>)}</ul>
+              </div>
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">{accurate ? 'High accuracy is on, so this takes about 3 to 4 times longer.' : 'Tip: High accuracy is slower; leave it off unless the audio is difficult.'}</p>
+          </div>
+        )
+      })()}
 
       {report && <VoiceReport r={report} audioUrl={audioUrl} onAskDoc={onAskDoc} />}
     </div>

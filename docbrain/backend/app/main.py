@@ -21,6 +21,8 @@ import json
 import os
 import re
 import tempfile
+import threading
+import time
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -581,7 +583,31 @@ def voice_status(job_id: str):
     j = voice.JOBS.get(job_id)
     if not j:
         raise HTTPException(404, "Unknown or expired job.")
-    return {k: v for k, v in j.items() if k not in ("created",)}
+    out = {k: v for k, v in j.items() if k not in ("created", "started")}
+    out["elapsed"] = round(time.time() - j.get("started", time.time()), 1)
+    if j["status"] == "running":
+        out["model_status"] = dict(live_stt.batch.status)      # download or load progress, even while the job waits for the model
+    return out
+
+
+def _model_cached(name: str) -> bool:
+    """Is this Whisper model already on disk? (huggingface_hub only: ctranslate2 must not be imported in the API process.)"""
+    try:
+        from huggingface_hub import snapshot_download
+        snapshot_download(f"Systran/faster-whisper-{name}", allow_patterns=["config.json", "model.bin"], local_files_only=True)
+        return True
+    except Exception:
+        return False
+
+
+@app.post("/api/voice/warmup")
+def voice_warmup(language: str = Form("auto"), accuracy: str = Form("fast")):
+    """Called when the Voice Lab opens or the options change: downloads (first time only) and loads the speech model in the background,
+    so the first analysis starts at once."""
+    model = voice.pick_model(None if language == "auto" else language, "accurate" if accuracy == "accurate" else "fast")
+    cached = _model_cached(model)
+    threading.Thread(target=lambda: live_stt.preload(model), daemon=True).start()
+    return {"model": model, "cached": cached}
 
 
 @app.get("/api/documents/{doc_id}/voice")

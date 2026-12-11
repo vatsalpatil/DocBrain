@@ -182,29 +182,33 @@ def _json_from(text: str):
         return None
 
 
+def polish_chunk(texts: list[str], lang: str, translate: bool) -> list[dict] | None:
+    """One batch (up to 20 segments) -> per segment {native, en, sentiment}, from the AI model. None when it gave nothing usable."""
+    name = LANG_NAMES.get(lang, lang)
+    want_native = lang not in ("en", "") and lang is not None
+    sys_p = (f"You are a careful {name} speech-transcript editor and translator. The input is a JSON list of speech-recognition segments"
+             + (f" in {name}; spelling is often phonetic and wrong. " if want_native else ". ")
+             + ("Fix the spelling of each segment in correct " + name + " script without adding or removing meaning. " if want_native else "")
+             + ("Also translate each segment into natural English. " if translate or not want_native else "")
+             + "Also give a sentiment score of the MEANING of the words from -1 (very negative) to 1 (very positive). "
+             + 'Reply with JSON only: {"segments":[{"i":0,"native":"...","en":"...","sentiment":0.0}]}')
+    txt = ai.complete(sys_p, json.dumps([{"i": j, "text": t} for j, t in enumerate(texts)], ensure_ascii=False), max_tokens=2400)
+    data = _json_from(txt) if txt else None
+    got = {d.get("i"): d for d in data.get("segments", []) if isinstance(d, dict)} if isinstance(data, dict) else {}
+    return [got.get(j, {}) for j in range(len(texts))] if got else None
+
+
 def ai_polish(segs: list[dict], lang: str, translate: bool) -> list[dict] | None:
-    """Per segment: tidied native text, English translation and sentiment (-1..1), from the AI model. None if there is no key or no usable reply."""
+    """All segments, chunks of 20 sent at the same time. None if there is no key or no usable reply."""
     if not settings.api_key():
         return None
-    name = LANG_NAMES.get(lang, lang)
-    out: list[dict] = []
-    for i in range(0, len(segs), 20):
-        chunk = segs[i:i + 20]
-        items = [{"i": j, "text": s["text"]} for j, s in enumerate(chunk)]
-        want_native = lang not in ("en", "") and lang is not None
-        sys_p = (f"You are a careful {name} speech-transcript editor and translator. The input is a JSON list of speech-recognition segments"
-                 + (f" in {name}; spelling is often phonetic and wrong. " if want_native else ". ")
-                 + ("Fix the spelling of each segment in correct " + name + " script without adding or removing meaning. " if want_native else "")
-                 + ("Also translate each segment into natural English. " if translate or not want_native else "")
-                 + "Also give a sentiment score of the MEANING of the words from -1 (very negative) to 1 (very positive). "
-                 + 'Reply with JSON only: {"segments":[{"i":0,"native":"...","en":"...","sentiment":0.0}]}')
-        txt = ai.complete(sys_p, json.dumps(items, ensure_ascii=False), max_tokens=2400)
-        data = _json_from(txt) if txt else None
-        got = {d.get("i"): d for d in (data or {}).get("segments", []) if isinstance(d, dict)} if isinstance(data, dict) else {}
-        if not got:
-            return None if not out else out + [{} for _ in chunk]
-        out.extend(got.get(j, {}) for j in range(len(chunk)))
-    return out
+    from concurrent.futures import ThreadPoolExecutor
+    chunks = [segs[i:i + 20] for i in range(0, len(segs), 20)]
+    with ThreadPoolExecutor(max_workers=min(3, len(chunks))) as ex:
+        parts = list(ex.map(lambda c: polish_chunk([x["text"] for x in c], lang, translate), chunks))
+    if all(p is None for p in parts):
+        return None
+    return [d for chunk, p in zip(chunks, parts) for d in (p if p is not None else [{} for _ in chunk])]
 
 
 def ai_summary(en_text: str, lang_name: str) -> dict | None:
@@ -227,30 +231,88 @@ def mmss(t: float) -> str:
     return f"{int(t // 60):02d}:{int(t % 60):02d}"
 
 
-def build_report(path: str, name: str, *, language: str | None = None, accuracy: str = "fast", translate: bool = True,
-                 progress: Callable[[float, str], None] | None = None) -> dict:
-    prog = progress or (lambda p, s: None)
-    model = os.getenv("WHISPER_MODEL_ACCURATE", "medium") if accuracy == "accurate" else os.getenv("WHISPER_MODEL_MULTI", "small")
-    lang_arg = None if language in (None, "", "auto") else language
+def pick_model(language: str | None, accuracy: str) -> str:
+    """Speech model for a job: the large one on request, the small multilingual one by default, and the quick base model for plain English."""
+    if accuracy == "accurate":
+        return os.getenv("WHISPER_MODEL_ACCURATE", "medium")
+    if language == "en":
+        return os.getenv("WHISPER_MODEL", "base")
+    return os.getenv("WHISPER_MODEL_MULTI", "small")
 
-    prog(0.02, "Reading the audio")
+
+def build_report(path: str, name: str, *, language: str | None = None, accuracy: str = "fast", translate: bool = True,
+                 progress: Callable[..., None] | None = None) -> dict:
+    prog = progress or (lambda *a, **k: None)
+    lang_arg = None if language in (None, "", "auto") else language
+    model = pick_model(lang_arg, accuracy)
+
+    prog(0.01, "Reading the audio")
     samples = decode(path)
     total = len(samples) / SR
     if total < 0.3:
         raise RuntimeError("That recording is too short.")
+    prog(0.04, "Preparing the speech model", duration=round(total, 1), model=model)
 
-    prog(0.06, "Loading the speech model (the first time can take a minute)")
-    res = live_stt.analyze(path, language=lang_arg, model=model, on_progress=lambda p: prog(0.08 + 0.5 * p, "Transcribing"))
+    from concurrent.futures import ThreadPoolExecutor
+    ai_on = bool(settings.api_key())
+    pool = ThreadPoolExecutor(max_workers=3)
+    seen: list[dict] = []                      # segments as Whisper produces them
+    early: list[tuple[int, int, object]] = []  # (first, count, future): batches already being tidied by the AI model while Whisper keeps going
+    sent = [0]
+    live_lang = [lang_arg]
+    partial: list[dict] = []
+
+    def send(final: bool = False):
+        while ai_on and live_lang[0] and (len(seen) - sent[0] >= 12 or (final and len(seen) > sent[0])):
+            chunk = seen[sent[0]:sent[0] + 20]
+            texts = [fix_script(c["text"], live_lang[0]) for c in chunk]
+            early.append((sent[0], len(chunk), pool.submit(polish_chunk, texts, live_lang[0], translate)))
+            sent[0] += len(chunk)
+
+    def on_event(m: dict):
+        st = m.get("stage")
+        if st == "download":
+            prog(0.04 + 0.26 * m["progress"], f"Downloading the speech model, one time only ({m['mb']} of {m['total_mb']} MB)", download=True)
+        elif st == "load":
+            prog(0.31, "Loading the speech model")
+        elif st == "transcribe":
+            if m.get("language"):
+                live_lang[0] = live_lang[0] or m["language"]
+            if m.get("segment") and m["segment"]["text"].strip():
+                partial.append(m["segment"]); seen.append(m["segment"]); send()
+            prog(0.33 + 0.37 * m["progress"], "Transcribing", partial=list(partial[-40:]))
+
+    res = live_stt.analyze(path, language=lang_arg, model=model, on_event=on_event, vad=True)
     lang = res.get("language") or lang_arg or "en"
     segs = [s for s in res.get("segments", []) if s["text"].strip()] or ([{"start": 0.0, "end": round(total, 2), "text": res.get("text", "").strip()}] if res.get("text", "").strip() else [])
     if not segs:
         raise RuntimeError("No speech was found in that recording.")
     for s in segs:
         s["text"] = fix_script(s["text"], lang)
+    words = lambda t: max(1, len(t.split()))
+    n_words = [words(s["text"]) for s in segs]            # pace comes from what Whisper heard, before any spelling clean-up
 
     non_en = lang != "en"
-    prog(0.6, "Translating and checking the wording" if non_en else "Reading the meaning of the words")
-    polished = ai_polish(segs, lang, translate)
+    prog(0.72, "Translating and checking the wording, and measuring the voice" if non_en else "Reading the meaning of the words, and measuring the voice")
+    from concurrent.futures import ThreadPoolExecutor
+    def measure():
+        out = []
+        for s, nw in zip(segs, n_words):
+            a, b = int(s["start"] * SR), max(int(s["end"] * SR), int(s["start"] * SR) + 1)
+            out.append(segment_features(samples[a:b], nw))
+        return out
+    with ThreadPoolExecutor(max_workers=2) as ex:        # the AI model (network) and the audio measurements (CPU) run at the same time
+        f_feats = ex.submit(measure)
+        polished = None
+        if early or ai_on:
+            send(final=True)
+            if sent[0] == len(segs) and early:        # the batches started during transcription cover everything
+                parts = [(a, n, f.result()) for a, n, f in early]
+                if all(p is not None for _, _, p in parts):
+                    polished = [d for _, _, p in sorted(parts, key=lambda x: x[0]) for d in p]
+            if polished is None and ai_on:
+                polished = ai_polish(segs, lang, translate)
+        feats = f_feats.result()
     engine = "ai" if polished else None
     if polished:
         for s, p in zip(segs, polished):
@@ -259,7 +321,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
             s["en"] = str(p.get("en") or (s["text"] if not non_en else "")).strip()
             s["text_sentiment"] = float(np.clip(float(p.get("sentiment", 0) or 0), -1, 1)) if p.get("sentiment") is not None else None
     if non_en and translate and not all(s.get("en") for s in segs):      # no AI key (or it failed): Whisper translates to English itself
-        prog(0.68, "Translating to English")
+        prog(0.8, "Translating to English")
         tr = live_stt.analyze(path, language=lang, task="translate", model=model)
         tsegs = tr.get("segments", [])
         for s in segs:
@@ -274,12 +336,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         if s.get("text_sentiment") is None:
             s["text_sentiment"] = round(lexicon_sentiment(s["en"]), 2) if s["en"] else 0.0
 
-    prog(0.8, "Measuring tone of voice")
-    words = lambda t: max(1, len(t.split()))
-    feats = []
-    for s in segs:
-        a, b = int(s["start"] * SR), max(int(s["end"] * SR), int(s["start"] * SR) + 1)
-        feats.append(segment_features(samples[a:b], words(s["text"])))
+    prog(0.88, "Working out the emotion of each sentence")
     for s, f in zip(segs, feats):
         ar, va = tone_scores(f, feats)
         ts = s["text_sentiment"]
@@ -302,7 +359,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         if tone:
             flags.append({"index": i, "time": mmss(s["start"]), "words": "positive" if ts > 0 else "negative", "tone": tone, "text": (s["en"] or s["text"])[:120]})
 
-    prog(0.92, "Writing the summary")
+    prog(0.93, "Writing the summary")
     en_all = " ".join(s["en"] for s in segs if s["en"]).strip()
     info = ai_summary(en_all, LANG_NAMES.get(lang, lang)) if en_all else None
     summary = info or extractive_summary(en_all or " ".join(s["text"] for s in segs))
@@ -314,7 +371,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     dist = [{"emotion": k, "emoji": EMOTIONS[k], "share": round(v / tot, 3)} for k, v in sorted(counts.items(), key=lambda kv: -kv[1])]
     speech = sum(s["end"] - s["start"] for s in segs)
     f0s = [f["f0_mean"] for f in feats if f["f0_mean"]]
-    wpm = round(60 * sum(words(s["text"]) for s in segs) / max(speech, 0.1))
+    wpm = round(60 * sum(n_words) / max(speech, 0.1))
     mean_val = float(np.mean([s["valence"] for s in segs]))
     mean_ar = float(np.mean([s["arousal"] for s in segs]))
     overall, oconf = emotion_of(mean_ar, mean_val)
@@ -370,12 +427,13 @@ def start_job(path: str, name: str, *, language=None, accuracy="fast", translate
     with _jl:
         for k in [k for k, j in JOBS.items() if time.time() - j["created"] > 7200]:
             JOBS.pop(k, None)
-        JOBS[jid] = {"status": "running", "progress": 0.0, "stage": "Starting", "created": time.time(), "name": name}
+        JOBS[jid] = {"status": "running", "progress": 0.0, "stage": "Starting", "created": time.time(), "name": name, "started": time.time()}
 
     def run():
         j = JOBS[jid]
         try:
-            rep = build_report(path, name, language=language, accuracy=accuracy, translate=translate, progress=lambda p, s: j.update(progress=round(p, 3), stage=s))
+            rep = build_report(path, name, language=language, accuracy=accuracy, translate=translate,
+                               progress=lambda p, st, **ex: j.update(progress=max(j.get("progress", 0.0), round(p, 3)), stage=st, **ex))
             if on_done:
                 rep = on_done(rep) or rep
             j.update(status="done", report=rep, progress=1.0, stage="Done")
