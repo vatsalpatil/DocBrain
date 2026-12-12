@@ -19,6 +19,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const [phase, setPhase] = useState<Phase>('idle')
   const [engine, setEngine] = useState<'browser' | 'whisper' | null>(null)
   const [seconds, setSeconds] = useState(0)
+  const [pending, setPending] = useState(0)       // speech-to-text requests still being worked on: the screen shows a 'transcribing' animation while this is above zero
   const [error, setError] = useState('')
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
   const cb = useRef(onText); cb.current = onText
@@ -29,7 +30,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     x.timers.forEach((t) => window.clearInterval(t)); x.timers = []
     x.stream?.getTracks().forEach((t) => t.stop()); x.ctx?.close().catch(() => {})
     x.stream = undefined; x.ctx = undefined; x.rec = undefined; x.mr = undefined; x.chunks = []; x.running = false; x.inflight = false; x.engine = null
-    setAnalyser(null); setEngine(null); setPhase('idle'); setSeconds(0)
+    setAnalyser(null); setEngine(null); setPhase('idle'); setSeconds(0); setPending(0)
   }, [])
   useEffect(() => () => { s.current.muted = true; try { s.current.rec?.abort?.() } catch { /* already stopped */ } cleanup() }, [cleanup])
 
@@ -37,6 +38,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const sendSegment = useCallback(async (chunks: Blob[], mime: string, final: boolean, seq: number) => {
     const x = s.current
     if (!chunks.length) return
+    setPending((n) => n + 1)
     try {
       const lang = x.lang || langRef.current
       const { text, language } = await transcribe(new Blob(chunks, { type: mime }), lang, final)
@@ -46,6 +48,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
       else if (seq > x.finalSeq) x.interim = text.trim()
       cb.current((x.committed + ' ' + x.interim).replace(/\s+/g, ' ').trim())
     } catch (e) { if (!x.muted) setError((e as Error).message) }
+    finally { setPending((n) => Math.max(0, n - 1)) }
   }, [])
 
   const startWhisper = useCallback(() => {
@@ -157,5 +160,5 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   /** While "finishing": stop waiting and keep the text that is already there. */
   const skip = useCallback(() => { s.current.muted = true; cleanup() }, [cleanup])
 
-  return { phase, active: phase !== 'idle', engine, seconds, error, analyser, start, stop, cancel, skip }
+  return { phase, active: phase !== 'idle', engine, seconds, working: pending > 0, error, analyser, start, stop, cancel, skip }
 }

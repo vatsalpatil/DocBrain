@@ -258,7 +258,13 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
             <button type="button" aria-label="Cancel dictation" title="Cancel" onClick={cancelMic} className="grid size-9 shrink-0 place-items-center rounded-full border border-border text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-4" /></button>
             <div role="status" aria-live="polite" title={dict.engine === 'whisper' ? 'Transcribing with local Whisper' : 'Live transcription'} className="flex h-9 min-w-0 flex-1 items-center gap-3 rounded-full bg-muted/60 px-4">
               <Waveform analyser={dict.analyser} bars={36} className="h-6 min-w-0 flex-1" />
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dict.phase === 'finishing' ? 'Finishing…' : `${Math.floor(dict.seconds / 60)}:${String(dict.seconds % 60).padStart(2, '0')}`}</span>
+              {(dict.working || dict.phase === 'finishing') && (
+                <span className="flex shrink-0 items-center gap-1.5 text-xs text-primary" aria-label="Transcribing">
+                  <span className="flex items-end gap-0.5" aria-hidden="true">{[0, 1, 2].map((i) => <i key={i} className="size-1.5 animate-bounce rounded-full bg-primary" style={{ animationDelay: `${i * 140}ms` }} />)}</span>
+                  {dict.phase === 'finishing' ? 'Finishing the text…' : 'Transcribing…'}
+                </span>
+              )}
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{`${Math.floor(dict.seconds / 60)}:${String(dict.seconds % 60).padStart(2, '0')}`}</span>
             </div>
             <button type="button" aria-label={dict.phase === 'finishing' ? 'Skip waiting' : 'Stop dictation'} title={dict.phase === 'finishing' ? 'Use the text so far' : 'Done'} onClick={dict.phase === 'finishing' ? dict.skip : toggleMic} className="grid size-9 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground">
               {dict.phase === 'finishing' ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />}
