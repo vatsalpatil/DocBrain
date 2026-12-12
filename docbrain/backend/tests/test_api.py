@@ -1003,8 +1003,11 @@ def test_voice_report_detects_language_uses_its_own_model_and_translates_offline
     from app import settings, voice
     calls = _fake_speech(monkeypatch, "gu")
     monkeypatch.setattr(settings, "api_key", lambda: None)
-    r = voice.build_report("x.wav", "clip.wav")                    # no language chosen: detection decides
-    assert calls["detect"] == 1 and calls["analyze"][0] == ("gu", "gu")        # the Gujarati model, not plain Whisper
+    r = voice.build_report("x.wav", "clip.wav")                    # no language chosen: detection decides; the default level is High
+    assert calls["detect"] == 1 and calls["analyze"][0] == ("gu", "large-v3") and r["accuracy_level"] == "high"
+    assert voice.pick_model("gu", "low") == "gu" and voice.pick_model("hi", "medium") == "hi" and voice.pick_model("hi", "low") == "hi-fast"   # the level decides the model, and so the speed
+    assert voice.pick_model("en", "low") == "base" and voice.fallback_model("gu", "high") == voice.pick_model("gu", "medium") and voice.fallback_model("gu", "low") is None
+    assert voice.level_of("fast") == "low" and voice.level_of("accurate") == "high" and voice.level_of(None) == "high"
     assert calls["translate"] == ["gu"] and r["translation_engine"].startswith("NLLB")
     assert r["language"] == "gu" and r["language_chosen_by"] == "detection" and r["language_confident"] is True
     assert r["segments"][0]["text"] == "નમસ્તે મૈં ઠીક હૂઁ" and r["segments"][0]["en"] == "Hello, I am fine"     # Gujarati script from Devanagari output
@@ -1030,7 +1033,8 @@ def test_doubtful_speech_is_marked_unsure_and_sentiment_comes_from_ai_when_avail
     monkeypatch.setattr(settings, "api_key", lambda: "k")
     monkeypatch.setattr(ai, "complete", lambda system, user, max_tokens=1200, meta=None, **kw: _j.dumps({"scores": [0.8, -0.8]}))
     r = voice.build_report("x.wav", "clip.wav", language="hi")
-    assert r["sentiment_by"] == "ai" and [s["text_sentiment"] for s in r["segments"]] == [0.8, -0.8]
+    assert r["sentiment_by"] == "ai" and r["segments"][0]["text_sentiment"] > 0.5 and r["segments"][1]["text_sentiment"] < -0.5      # AI score blended with the word list
+    assert r["overall"]["sentiment"] == "mixed"                                                       # half the recording is happy, half unhappy
     assert all(s["unsure"] for s in r["segments"]) and r["recording_quality_warning"] is True
 
 
@@ -1134,3 +1138,42 @@ def test_english_words_inside_gujarati_hindi_and_marathi_are_restored_before_tra
     assert r("આજે ડાયમેન્ટનો રેટ કેટલો છે") == "આજે diamond નો rate કેટલો છે"           # a postposition glued to the word is kept
     for plain in ("તમે કેમ છો મને ખબર નથી", "આ પોલીસ સ્ટેશન ક્યાં છે", "આપણે કાલે મળીશું"):
         assert r(plain) == plain                                                   # ordinary words and "police" are never touched
+
+
+def test_if_the_chosen_model_cannot_run_a_lighter_one_is_the_last_resort(client, monkeypatch):
+    from app import live_stt, settings, voice
+    monkeypatch.setattr(settings, "api_key", lambda: None)
+    calls = _fake_speech(monkeypatch, "gu")
+    real = live_stt.analyze
+    def flaky(path, language=None, model=None, **kw):
+        if model == "large-v3":
+            raise RuntimeError("out of memory")
+        return real(path, language=language, model=model, **kw)
+    monkeypatch.setattr(live_stt, "analyze", flaky)
+    r = voice.build_report("x.wav", "clip.wav", language="gu", accuracy="high")
+    assert r["model"] == "gu" and r["language"] == "gu"          # High failed, Medium's model answered
+
+
+SENTIMENT_SET = [
+("Thank you very much, your service is very good.", 1), ("I am very happy with the order.", 1), ("You solved my problem, thank you!", 1), ("Wow! That is wonderful news.", 1),
+("The delivery was on time and the quality is excellent.", 1), ("Have a good day.", 1), ("I really like this diamond, the clarity is great.", 1), ("We got very good results this month.", 1),
+("It is a pleasure to work with you.", 1), ("Everything is fine, I have no complaints.", 1), ("The sales are improving every week.", 1), ("I am glad the parcel arrived safely.", 1),
+("Congratulations, the deal is done!", 1), ("The customer is satisfied with the price.", 1), ("This is amazing, thank you for the help.", 1), ("Your support is really helpful.", 1),
+("I am very upset, the order has not arrived.", -1), ("This is very bad service.", -1), ("I placed an order last week but I haven't received it yet.", -1), ("I am worried about the delay.", -1),
+("The quality is poor and I am disappointed.", -1), ("Don't give me the data, it is wrong.", -1), ("I have a complaint about the bill.", -1), ("The parcel was damaged and nobody replied.", -1),
+("I am sorry, the results were not good this time.", -1), ("This is a big problem for us.", -1), ("The rate is too high, I cannot accept it.", -1), ("I am very angry about this mistake.", -1),
+("The machine is broken again.", -1), ("We lost the customer because of the delay.", -1), ("It is not working and I am frustrated.", -1), ("Payment is pending and there is no answer.", -1),
+("What is the rate of the diamond today?", 0), ("Send the certificate for that parcel.", 0), ("In tomorrow's meeting we will show the stock report.", 0), ("Give me the data summarized.", 0),
+("Today it will rain, so take an umbrella.", 0), ("The meeting is at three o'clock.", 0), ("I will call you tomorrow.", 0), ("Please send the invoice by email.", 0),
+("The parcel has twelve stones.", 0), ("My name is Vatsal and I want to show you my project.", 0), ("It answers questions based on the company's documents.", 0), ("How many employees are there?", 0),
+("Today it is very hot, it seems an umbrella is needed.", 0), ("The shop opens at ten.", 0), ("Let me check the status.", 0), ("Tell me the price of this ring.", 0),
+("It is not bad.", 1), ("The service is not good.", -1), ("No problem.", 0), ("I can't say I am happy about this.", -1),
+]
+
+
+def test_offline_sentiment_is_right_on_a_labelled_set_of_customer_sentences():
+    from app import sentiment
+    lab = lambda x: 1 if x > 0.2 else -1 if x < -0.2 else 0
+    ok = sum(lab(sentiment.score(t)) == y for t, y in SENTIMENT_SET)
+    assert ok / len(SENTIMENT_SET) >= 0.9, f"{ok}/{len(SENTIMENT_SET)}"
+    assert sentiment.score("Everything is fine, I have no complaints.") > 0.3 > -0.3 > sentiment.score("I placed an order but I haven't received it yet.")

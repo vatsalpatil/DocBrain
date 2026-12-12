@@ -7,14 +7,23 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 const LANGS = [{ id: 'auto', label: 'Auto-detect', sub: 'any language' }, { id: 'en', label: 'English', sub: 'English' }, { id: 'hi', label: 'हिन्दी', sub: 'Hindi' }, { id: 'gu', label: 'ગુજરાતી', sub: 'Gujarati' }, { id: 'mr', label: 'मराठी', sub: 'Marathi' }]
+type Level = 'low' | 'medium' | 'high'
+const LEVELS: { id: Level; label: string; hint: string; speed: string; rank: number }[] = [
+  { id: 'low', label: 'Low', hint: 'Small models. Quickest, may miss words in Gujarati and noisy audio.', speed: 'about half the audio length', rank: 0 },
+  { id: 'medium', label: 'Medium', hint: 'Balanced speed and accuracy.', speed: 'about 1 to 2 times the audio length', rank: 1 },
+  { id: 'high', label: 'High', hint: 'Largest models. Most accurate, best for real conversations.', speed: 'about 3 times the audio length or more', rank: 2 },
+]
 const AV = new Set(['mp3', 'wav', 'm4a', 'ogg', 'webm', 'flac', 'aac', 'mp4', 'mov', 'mkv', 'avi'])
+/** "20261213_140532" (YYYYMMDD_HHMMSS, local time): the date and time make every recording recognisable in the library. */
+const stamp = () => { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `recording_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}` }
 const mmss = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 
 /** Speech in, insight out: record or upload a voice in Hindi, Gujarati, English (or any language), then see the transcript in its own script, the English translation,
  *  the tone of voice, emotion and sentiment over time, a summary and action items. */
 export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: () => void; onAskDoc: (docId: number, q: string) => void }) {
   const [lang, setLang] = useState(() => localStorage.getItem('docbrain.voiceLang') || 'auto')
-  const [accurate, setAccurate] = useState(false)
+  const [level, setLevel] = useState<Level>(() => (['low', 'medium', 'high'].includes(localStorage.getItem('docbrain.voiceLevel') || '') ? localStorage.getItem('docbrain.voiceLevel') : 'high') as Level)
+  useEffect(() => { localStorage.setItem('docbrain.voiceLevel', level) }, [level])
   const [translate, setTranslate] = useState(true)
   const [save, setSave] = useState(true)
   const [blob, setBlob] = useState<{ b: Blob; name: string } | null>(null)
@@ -52,7 +61,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
       r.onstop = () => {
         s.getTracks().forEach((t) => t.stop()); void c.close().catch(() => {}); setAnalyser(null); setRec(false)
         const b = new Blob(chunks.current, { type: r.mimeType || 'audio/webm' })
-        setBlob({ b, name: `recording.${b.type.includes('mp4') ? 'mp4' : b.type.includes('ogg') ? 'ogg' : 'webm'}` }); setDocId('')
+        setBlob({ b, name: `${stamp()}.${b.type.includes('mp4') ? 'mp4' : b.type.includes('ogg') ? 'ogg' : 'webm'}` }); setDocId('')
       }
       r.start(500); setRec(true); setSecs(0); setBlob(null); setReport(null)
       timer.current = window.setInterval(() => setSecs((v) => { if (v + 1 >= 600) stopRec(); return v + 1 }), 1000)
@@ -70,7 +79,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
     try {
       const url = docId !== '' ? `/api/documents/${docId}/file` : blob ? URL.createObjectURL(blob.b) : null
       setAudioUrl(url)
-      const { job_id } = await startVoiceJob({ file: docId === '' ? blob?.b : undefined, fileName: blob?.name, docId: docId === '' ? undefined : docId, language: forceLang ?? lang, accuracy: accurate ? 'accurate' : 'fast', translate, save })
+      const { job_id } = await startVoiceJob({ file: docId === '' ? blob?.b : undefined, fileName: blob?.name, docId: docId === '' ? undefined : docId, language: forceLang ?? lang, accuracy: level, translate, save })
       setJob({ id: job_id, progress: 0, stage: 'Starting', since: Date.now() }); setPct(0)
     } catch (e) { setErr((e as Error).message) }
   }
@@ -91,9 +100,9 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
 
   // start loading the speech model as soon as the options are chosen, so Analyse starts at once
   useEffect(() => {
-    const t = window.setTimeout(() => { warmupVoice(lang, accurate ? 'accurate' : 'fast').then(setModel).catch(() => {}) }, 350)
+    const t = window.setTimeout(() => { warmupVoice(lang, level).then(setModel).catch(() => {}) }, 350)
     return () => window.clearTimeout(t)
-  }, [lang, accurate])
+  }, [lang, level])
   useEffect(() => {
     if (!job) { setPct(0); return }
     let raf = 0, last = performance.now()
@@ -155,14 +164,26 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
           <p className="flex items-center gap-2 text-sm"><FileAudio className="size-4 text-primary" />Ready: <b>{docId !== '' ? media.find((d) => d.id === docId)?.name : blob?.name}</b>{blob && <span className="text-muted-foreground">({(blob.b.size / 1e6).toFixed(1)} MB)</span>}</p>
         )}
 
+        <div>
+          <p className="mb-2 flex items-baseline gap-2 text-sm font-medium">Accuracy <span className="text-xs font-normal text-muted-foreground">a bigger model hears more correctly but takes longer, so this sets the speed</span></p>
+          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Accuracy level">
+            {LEVELS.map((l) => (
+              <button key={l.id} type="button" role="radio" aria-checked={level === l.id} onClick={() => setLevel(l.id)} className={cn('rounded-xl border px-4 py-2.5 text-left transition', level === l.id ? 'border-primary bg-primary/15' : 'border-border hover:border-primary/60')}>
+                <span className="flex items-center justify-between"><span className="font-semibold">{l.label}</span><span className="flex items-center gap-0.5" aria-hidden="true">{[0, 1, 2].map((i) => <i key={i} className={cn('h-3 w-1.5 rounded-sm', i <= l.rank ? 'bg-primary' : 'bg-muted')} />)}</span></span>
+                <span className="block text-xs text-muted-foreground">{l.hint}</span>
+                <span className="mt-0.5 block text-xs tabular-nums text-accent">{l.speed}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={translate} onChange={(e) => setTranslate(e.target.checked)} />Translate to English</label>
-          <label className="flex items-center gap-2" title="Uses a larger speech model: better for Gujarati and noisy audio, but slower"><input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={accurate} onChange={(e) => setAccurate(e.target.checked)} />High accuracy (slower)</label>
           <label className="flex items-center gap-2" title="Adds the recording and its transcript to Data sources so you can chat about it"><input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={save} onChange={(e) => setSave(e.target.checked)} />Save to my library</label>
           <span className="flex-1" />
           <Button onClick={() => analyse()} disabled={!ready} className="gap-2"><AudioLines className="size-4" />Analyse voice</Button>
         </div>
-        {model && !job && <p className="text-xs text-muted-foreground">{model.cached ? 'Speech model ready on this server.' : `The first analysis downloads the speech model once (${accurate ? 'about 1.5 GB' : lang === 'en' ? 'about 150 MB' : 'about 460 MB'}), then it is instant. It is being prepared now.`}</p>}
+        {model && !job && <p className="text-xs text-muted-foreground">{model.cached ? 'Speech model ready on this server.' : `The first analysis downloads the speech model once (${level === 'high' ? 'about 3 GB' : level === 'medium' ? 'about 1.6 GB' : 'about 0.5 GB'}), then it is instant. It is being prepared now.`}</p>}
         {err && <p role="alert" className="text-sm text-red-400">{err}</p>}
       </div>
 
@@ -184,7 +205,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
                 <ul className="max-h-40 space-y-1 overflow-auto text-sm">{job.partial.slice(-8).map((s, i) => <li key={i} className="flex gap-2"><span className="shrink-0 font-mono text-xs text-muted-foreground">{mmss(s.start)}</span><span>{s.text}</span></li>)}</ul>
               </div>
             )}
-            <p className="mt-3 text-xs text-muted-foreground">{accurate ? 'High accuracy is on, so this takes about 3 to 4 times longer.' : 'Tip: High accuracy is slower; leave it off unless the audio is difficult.'}</p>
+            <p className="mt-3 text-xs text-muted-foreground">{level === 'high' ? 'High accuracy uses the largest model, so this takes a while. Choose Low or Medium next time for a quicker result.' : level === 'low' ? 'Low accuracy is quickest. Choose High if words are missing.' : 'Medium accuracy balances speed and accuracy.'}</p>
           </div>
         )
       })()}

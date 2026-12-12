@@ -547,12 +547,12 @@ AUDIO_VIDEO = {"mp3", "wav", "m4a", "ogg", "webm", "flac", "aac", "mp4", "mov", 
 
 
 @app.post("/api/voice/jobs")
-def voice_start(file: UploadFile | None = File(None), doc_id: int | None = Form(None), language: str = Form("auto"), accuracy: str = Form("fast"),
+def voice_start(file: UploadFile | None = File(None), doc_id: int | None = Form(None), language: str = Form("auto"), accuracy: str = Form("high"),
                 translate: bool = Form(True), save: bool = Form(True), folder_id: int | None = Form(None)):
     """Analyse a recording (an upload, or one already in the library): transcript in its own language, English translation, tone of voice, emotion
     and sentiment, summary. Runs in the background; poll GET /api/voice/jobs/{id}."""
     lang = language if language == "auto" or (language.isalpha() and len(language) <= 3) else "auto"
-    acc = "accurate" if accuracy == "accurate" else "fast"
+    acc = voice.level_of(accuracy)
     if doc_id is not None:
         d = store.get_doc(doc_id)
         path = store.original_path(doc_id, d["kind"]) if d else ""
@@ -573,6 +573,9 @@ def voice_start(file: UploadFile | None = File(None), doc_id: int | None = Form(
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as t:
         t.write(data)
     name = file.filename or f"recording{ext}"
+    if re.fullmatch(r"(?i)(recording|audio|voice|rec)[ _-]?\d*\.\w+", name):     # a generic name: add the date and time so recordings can be told apart
+        import datetime
+        name = datetime.datetime.now().strftime("recording_%Y%m%d_%H%M%S") + ext
     if settings.tracking_on():
         store.ev_add("voice", name)
 
@@ -614,10 +617,10 @@ def _models_cached(names: list[str]) -> bool:
 
 
 @app.post("/api/voice/warmup")
-def voice_warmup(language: str = Form("auto"), accuracy: str = Form("fast")):
+def voice_warmup(language: str = Form("auto"), accuracy: str = Form("high")):
     """Called when the Voice Lab opens or the options change: downloads (first time only) and loads the models this language needs in the background,
     so the first analysis starts at once. Gujarati, Hindi and Marathi each have their own speech model, plus the translation model."""
-    acc = "accurate" if accuracy == "accurate" else "fast"
+    acc = voice.level_of(accuracy)
     langs = ["gu", "hi"] if language == "auto" else [language]
     need = ["small"] + [voice.pick_model(x, acc) for x in langs]
     if language == "en":

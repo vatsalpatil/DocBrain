@@ -156,7 +156,7 @@ def emotion_of(arousal: float, valence: float) -> tuple[str, float]:
         label = "Sad" if valence < -0.1 else "Calm"
     else:
         label = "Positive" if valence > 0.3 else "Negative" if valence < -0.3 else "Neutral"
-    return label, round(float(min(1.0, 0.45 + 0.55 * math.hypot(arousal, valence) / 1.2)), 2)
+    return label, round(float(min(0.9, 0.45 + 0.45 * math.hypot(arousal, valence) / 1.2)), 2)      # never claims more than 90 percent: tone from audio is an estimate
 
 
 # ---------------- words: sentiment ----------------
@@ -164,27 +164,10 @@ _POS = set("good great excellent happy glad love wonderful amazing awesome fanta
 _NEG = set("bad worst sad angry hate terrible awful poor disappointed disappointing unfortunately sorry problem problems fail failed failure wrong never no not cannot lost loss difficult worried worry afraid upset regret pain complaint broken delay delayed slow".split())
 
 
-_NEGATORS = {"not", "no", "never", "n't", "cannot", "without", "hardly"}
-_INTENS = {"very": 1.5, "so": 1.4, "extremely": 1.8, "really": 1.4, "too": 1.3, "much": 1.2}
-
-
 def lexicon_sentiment(text: str) -> float:
-    """Word-list sentiment of English text with simple negation ("not good") and intensity ("very good"). A fallback when no AI model is available."""
-    w = re.findall(r"[a-z']+", text.lower().replace("n't", " not"))
-    if not w:
-        return 0.0
-    tot = 0.0
-    for i, x in enumerate(w):
-        v = 1.0 if x in _POS else -1.0 if x in _NEG else 0.0
-        if not v:
-            continue
-        prev = w[max(0, i - 3):i]
-        if any(p in _NEGATORS for p in prev):
-            v = -0.8 * v
-        for p in prev:
-            v *= _INTENS.get(p, 1.0)
-        tot += v
-    return float(np.clip(tot / math.sqrt(len(w)) * 1.5, -1, 1))
+    """Offline word-and-phrase sentiment of English text (see sentiment.py)."""
+    from . import sentiment
+    return sentiment.score(text)
 
 
 def _json_from(text: str):
@@ -214,13 +197,15 @@ def sentiment_chunk(en_texts: list[str]) -> list[float] | None:
 
 def sentiments(en_texts: list[str]) -> tuple[list[float], str]:
     """(scores, who made them): the AI model when it answers, else a word-list score on the English translation."""
+    lex = [lexicon_sentiment(t) for t in en_texts]
     out: list[float] = []
     for i in range(0, len(en_texts), 25):
         got = sentiment_chunk(en_texts[i:i + 25])
         if got is None:
-            return [round(lexicon_sentiment(t), 2) for t in en_texts], "words"
+            return [round(x, 2) for x in lex], "words"
         out += got
-    return [round(x, 2) for x in out], "ai"
+    # two opinions are better than one: the AI model reads meaning, the word list is steady and cannot be talked into anything
+    return [round(float(np.clip(0.7 * a + 0.3 * b, -1, 1)), 2) for a, b in zip(out, lex)], "ai"
 
 
 def ai_summary(en_text: str, lang_name: str) -> dict | None:
@@ -239,21 +224,71 @@ def extractive_summary(en_text: str) -> dict:
 
 
 # ---------------- the report ----------------
+_SENT_END = re.compile(r"(?<=[।\.\?!|])\s+")
+
+
+def split_sentences(segs: list[dict]) -> list[dict]:
+    """Whisper often joins several sentences into one segment ("...very upset. No problem, everything is fine"). Mood and meaning can change from one sentence to the next, so give
+    every sentence its own line. The time of a segment is shared out by the length of each sentence (close enough to replay and to measure the voice)."""
+    out = []
+    for s in segs:
+        parts = [p.strip() for p in _SENT_END.split(s["text"]) if p.strip()]
+        if len(parts) <= 1 or (s["end"] - s["start"]) < 1.2:
+            out.append(s); continue
+        # tiny trailing pieces ("ok.") stay with the sentence before them
+        merged: list[str] = []
+        for p in parts:
+            if merged and len(p.split()) < 2:
+                merged[-1] += " " + p
+            else:
+                merged.append(p)
+        total = sum(len(p) for p in merged) or 1
+        t = s["start"]
+        for p in merged:
+            d = (s["end"] - s["start"]) * len(p) / total
+            out.append({**s, "start": round(t, 2), "end": round(t + d, 2), "text": p}); t += d
+    return out
+
+
 def mmss(t: float) -> str:
     return f"{int(t // 60):02d}:{int(t % 60):02d}"
 
 
-def pick_model(language: str | None, accuracy: str) -> str:
-    """Speech model for a language: Gujarati, Hindi and Marathi have their own fine-tuned models (plain Whisper is far less accurate on them);
-    English uses small, or medium for High accuracy."""
-    if language in ("gu", "hi", "mr"):
-        return language
-    if language == "en" or language is None:
-        return os.getenv("WHISPER_MODEL_ACCURATE", "medium") if accuracy == "accurate" else os.getenv("WHISPER_MODEL_MULTI", "small")
-    return os.getenv("WHISPER_MODEL_ACCURATE", "medium")
+LEVELS = ("low", "medium", "high")
+# Which speech model each accuracy level uses. Speed depends directly on this choice: a bigger model hears more correctly but takes longer.
+#   low     fastest: small models (about half the length of the audio on a 4-core server)
+#   medium  balanced: the faster large model, or the Hindi medium model
+#   high    most accurate: the largest model (about 3 times the length of the audio or more) - the default
+MODELS = {
+    "low": {"gu": "gu", "hi": "hi-fast", "mr": "large-v3-turbo", "en": "base"},
+    "medium": {"gu": "gu", "hi": "hi", "mr": "large-v3-turbo", "en": "small"},        # Gujarati: the small tuned model with a wider search (turbo was less accurate on Gujarati in our tests)
+    "high": {"gu": "large-v3", "hi": "hi", "mr": "large-v3", "en": "large-v3"},
+}
 
 
-def build_report(path: str, name: str, *, language: str | None = None, accuracy: str = "fast", translate: bool = True,
+def level_of(accuracy: str | None) -> str:
+    """Accepts low/medium/high (and the old fast/accurate)."""
+    a = (accuracy or "high").lower()
+    return {"fast": "low", "accurate": "high"}.get(a, a if a in LEVELS else "high")
+
+
+def pick_model(language: str | None, accuracy: str | None) -> str:
+    """Speech model for a language at an accuracy level. Gujarati, Hindi and Marathi never use plain small Whisper above the low level: it is far less accurate on them."""
+    lv = level_of(accuracy)
+    lang = language if language in ("gu", "hi", "mr", "en") else "en"
+    if lang == "mr" and os.getenv("DOCBRAIN_MR_MODEL") and lv != "low":
+        return "mr"                       # a Marathi model tuned for the language, when one is configured
+    return MODELS[lv][lang]
+
+
+def fallback_model(language: str | None, accuracy: str | None) -> str | None:
+    """The next faster model, used only as a last resort when the chosen one cannot run (not enough memory, a failed download)."""
+    lv = level_of(accuracy)
+    nxt = {"high": "medium", "medium": "low", "low": None}[lv]
+    return pick_model(language, nxt) if nxt else None
+
+
+def build_report(path: str, name: str, *, language: str | None = None, accuracy: str = "high", translate: bool = True,
                  progress: Callable[..., None] | None = None) -> dict:
     prog = progress or (lambda *a, **k: None)
     lang_arg = None if language in (None, "", "auto") else language
@@ -291,14 +326,24 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
 
     # 2) speech to text with the model made for that language
     prog(0.2, "Transcribing", duration=round(total, 1))
-    res = live_stt.analyze(path, language=lang_guess, model=model, on_event=lambda m: on_event(m, 0.2, 0.62, "Transcribing"), vad=True,
-                           beam=5 if (accuracy == "accurate" and lang_guess != "en") else 1)
+    beam = 5 if model in ("hi", "hi-fast", "gu", "small", "medium") and level_of(accuracy) != "low" else 1     # a wider search from Medium up
+    try:
+        res = live_stt.analyze(path, language=lang_guess, model=model, on_event=lambda m: on_event(m, 0.2, 0.62, "Transcribing"), vad=True, beam=beam)
+    except Exception:
+        fb = fallback_model(lang_guess, accuracy)        # last resort: a lighter model rather than no result
+        if not fb or fb == model:
+            raise
+        prog(0.2, "That model could not run here, using a lighter one", duration=round(total, 1))
+        model = fb
+        res = live_stt.analyze(path, language=lang_guess, model=model, on_event=lambda m: on_event(m, 0.2, 0.62, "Transcribing"), vad=True, beam=1)
     lang = lang_guess
     segs = [s for s in res.get("segments", []) if s["text"].strip()] or ([{"start": 0.0, "end": round(total, 2), "text": res.get("text", "").strip(), "logprob": -0.5}] if res.get("text", "").strip() else [])
     if not segs:
         raise RuntimeError("No speech was found in that recording.")
     for s in segs:
         s["text"] = fix_script(s["text"], lang)
+    segs = split_sentences(segs)
+    for s in segs:
         s["unsure"] = float(s.get("logprob", 0)) < -1.0     # Whisper itself was not confident about this stretch
     words = lambda t: max(1, len(t.split()))
     n_words = [words(s["text"]) for s in segs]
@@ -369,6 +414,12 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     mean_val = float(np.mean([s["valence"] for s in segs]))
     mean_ar = float(np.mean([s["arousal"] for s in segs]))
     overall, oconf = emotion_of(mean_ar, mean_val)
+    # sentiment of the WORDS over the whole recording: duration-weighted, with "mixed" when both good and bad parts take a real share of the time
+    wts = [max(0.3, x["end"] - x["start"]) for x in segs]
+    words_score = round(float(np.average([x["text_sentiment"] for x in segs], weights=wts)), 2)
+    pos_share = sum(w for w, x in zip(wts, segs) if x["text_sentiment"] > 0.25) / sum(wts)
+    neg_share = sum(w for w, x in zip(wts, segs) if x["text_sentiment"] < -0.25) / sum(wts)
+    words_sentiment = "mixed" if (pos_share >= 0.25 and neg_share >= 0.25) else "positive" if words_score > 0.15 else "negative" if words_score < -0.15 else "neutral"
     half = max(1, len(segs) // 2)
     trend = float(np.mean([s["arousal"] for s in segs[half:]]) - np.mean([s["arousal"] for s in segs[:half]])) if len(segs) >= 2 else 0.0
     prog(1.0, "Done")
@@ -378,9 +429,9 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         "language_chosen_by": "you" if lang_arg else "detection", "language_scores": (detected or {}).get("scores"),
         "language_confident": True if lang_arg else bool((detected or {}).get("confident", True)), "language_runner_up": (detected or {}).get("runner_up"),
         "sentiment_by": who, "unsure_segments": sum(1 for s in segs if s.get("unsure")),
-        "duration": round(total, 1), "model": model, "translation_engine": engine if non_en else None, "recording_quality_warning": bool(segs and sum(1 for s in segs if s.get("unsure")) / len(segs) > 0.4), "ai_used": who == "ai" or bool(info),
+        "duration": round(total, 1), "model": model, "accuracy_level": level_of(accuracy), "translation_engine": engine if non_en else None, "recording_quality_warning": bool(segs and sum(1 for s in segs if s.get("unsure")) / len(segs) > 0.4), "ai_used": who == "ai" or bool(info),
         "overall": {"emotion": overall, "emoji": EMOTIONS[overall], "confidence": oconf, "arousal": round(mean_ar, 2), "valence": round(mean_val, 2),
-                    "sentiment": summary.get("overall_sentiment") or ("positive" if mean_val > 0.2 else "negative" if mean_val < -0.2 else "neutral"),
+                    "sentiment": words_sentiment, "sentiment_score": words_score,
                     "energy_trend": "rising" if trend > 0.2 else "falling" if trend < -0.2 else "steady"},
         "stats": {"speech_seconds": round(speech, 1), "pause_seconds": round(max(0.0, total - speech), 1), "words_per_minute": wpm,
                   "pitch_hz": round(float(np.median(f0s))) if f0s else None, "pitch_variation_semitones": round(float(np.mean([f["f0_std_st"] for f in feats if f["f0_std_st"]] or [0])), 1),
@@ -421,7 +472,7 @@ JOBS: dict[str, dict] = {}
 _jl = threading.Lock()
 
 
-def start_job(path: str, name: str, *, language=None, accuracy="fast", translate=True, on_done: Callable[[dict], dict] | None = None, cleanup: str | None = None) -> str:
+def start_job(path: str, name: str, *, language=None, accuracy="high", translate=True, on_done: Callable[[dict], dict] | None = None, cleanup: str | None = None) -> str:
     jid = uuid.uuid4().hex[:12]
     with _jl:
         for k in [k for k, j in JOBS.items() if time.time() - j["created"] > 7200]:

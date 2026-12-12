@@ -54,8 +54,9 @@ export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report;
             <div className="mt-2 flex flex-wrap gap-1.5">
               <Chip tone="#8b7bff">{r.language_name}{r.language_probability ? ` · ${Math.round(r.language_probability * 100)}% sure` : ''}</Chip>
               <Chip>{mmss(r.duration)} long</Chip>
+              {r.accuracy_level && <Chip>Accuracy: {r.accuracy_level}</Chip>}
               <Chip tone={r.overall.sentiment === 'negative' ? '#f87171' : r.overall.sentiment === 'positive' ? '#34d399' : '#94a3b8'}>Words: {r.overall.sentiment}</Chip>
-              {r.translation_engine && <Chip>English by {r.translation_engine === 'ai' ? 'the AI model' : 'Whisper'}</Chip>}
+              {r.translation_engine && <Chip>English by {r.translation_engine === 'ai' ? 'the AI model' : r.translation_engine === 'whisper' ? 'Whisper' : r.translation_engine}</Chip>}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
