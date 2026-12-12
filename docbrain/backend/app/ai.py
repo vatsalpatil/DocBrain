@@ -45,6 +45,14 @@ FORMAT_RICH = (
     '{"type":"bar","title":"Turnover by year","xKey":"year","yKeys":["crore"],"data":[{"year":"FY08","crore":1025}]} '
     "(type bar, line, area, pie or donut; data values are plain numbers in ONE common unit taken from the excerpts, at most 30 rows, valid JSON only; "
     "if the values use different units, convert only when the excerpts give the conversion, otherwise chart just one unit or skip the chart). "
+    "CHOOSE THE ANALYSIS THAT FITS THE DATA, never every metric every time. Work only from the numbers in the excerpts and show the working, rounded sensibly: "
+    "periods over time -> growth % (year on year, or first to last), the peak and the lowest period, optionally the average or CAGR; "
+    "categories or parts of a whole -> share % of the total, rank, the top item's share, a pie or donut only when the parts add up to a whole and there are at most 6; "
+    "two things compared -> the difference and the ratio or % gap; a distribution or many rows -> average, median, maximum, minimum; "
+    "one single figure -> no chart, just that figure with one useful comparison. Put percentages in the KPI delta (e.g. \"+12.5%\"), in an extra table column such as Share % or Change %, and in the bullets. "
+    "Do not compute totals, averages or percentages that make no sense (for example summing headcounts from different years or averaging percentages); for such data show the plain numbers with a comparison instead and add \"stats\":false to the chart JSON. "
+    "If the user asks for a specific chart, table, KPI or metric (for example a pie of shares, a table with min, max and average, a line of monthly growth), do exactly that, using the data available, and say in one sentence if the data cannot support it. "
+    "The chart itself already shows the total, average, highest, lowest and change under it, so do not repeat those in text unless asked. "
     "For a process or relationship add a ```mermaid diagram (flowchart TD or sequenceDiagram; wrap EVERY node label in double quotes, "
     'e.g. A["printf(x)"] --> B{"x > 0?"}; under 15 nodes). '
     "Do not write file blocks or say you cannot create files: the app offers Excel/CSV and other downloads itself. Never invent data."
