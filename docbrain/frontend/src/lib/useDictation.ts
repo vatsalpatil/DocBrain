@@ -23,7 +23,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const [error, setError] = useState('')
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
   const cb = useRef(onText); cb.current = onText
-  const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; lang: string; langVotes: Record<string, number>; committed: string; interim: string; finalSeq: number; endSegment?: () => Promise<void>; restarts: number; muted: boolean; engine: string | null }>({ chunks: [], timers: [], running: false, inflight: false, lang: '', langVotes: {}, committed: '', interim: '', finalSeq: 0, restarts: 0, muted: false, engine: null })
+  const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; inflight_n: number; lang: string; langVotes: Record<string, number>; committed: string; interim: string; finalSeq: number; endSegment?: () => Promise<void>; restarts: number; muted: boolean; engine: string | null }>({ chunks: [], timers: [], running: false, inflight: false, inflight_n: 0, lang: '', langVotes: {}, committed: '', interim: '', finalSeq: 0, restarts: 0, muted: false, engine: null })
 
   const cleanup = useCallback(() => {
     const x = s.current
@@ -38,7 +38,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const sendSegment = useCallback(async (chunks: Blob[], mime: string, final: boolean, seq: number) => {
     const x = s.current
     if (!chunks.length) return
-    setPending((n) => n + 1)
+    setPending((n) => n + 1); x.inflight_n++
     try {
       const lang = x.lang || langRef.current
       const { text, language } = await transcribe(new Blob(chunks, { type: mime }), lang, final)
@@ -48,7 +48,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
       else if (seq > x.finalSeq) x.interim = text.trim()
       cb.current((x.committed + ' ' + x.interim).replace(/\s+/g, ' ').trim())
     } catch (e) { if (!x.muted) setError((e as Error).message) }
-    finally { setPending((n) => Math.max(0, n - 1)) }
+    finally { setPending((n) => Math.max(0, n - 1)); x.inflight_n = Math.max(0, x.inflight_n - 1) }
   }, [])
 
   const startWhisper = useCallback(() => {
@@ -148,7 +148,8 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
       // close the sentence being spoken and wait (a few seconds at most) for its accurate text; what is already in the box stays
       await Promise.race([x.endSegment?.() ?? Promise.resolve(), new Promise((res) => window.setTimeout(res, 6000))])
       await new Promise((res) => window.setTimeout(res, 300))
-      const t0 = Date.now(); while (Date.now() - t0 < 6000 && x.interim) await new Promise((res) => window.setTimeout(res, 150))
+      // keep the 'finishing' animation until the accurate text of the last sentence has arrived (the largest model can take a while)
+      const t0 = Date.now(); while (Date.now() - t0 < 30000 && x.inflight_n > 0 && !x.muted) await new Promise((res) => window.setTimeout(res, 150))
     }
     cleanup()
   }, [cleanup])
