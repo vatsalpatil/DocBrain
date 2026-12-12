@@ -61,7 +61,11 @@ Open the **Voice Lab** tab, pick the language (or let it detect), then record, u
 Also: dictation in the chat in Hindi or Gujarati (language picker beside the microphone), questions in Hindi or Gujarati over English documents (answered in your language), a **Listen** button that reads an answer aloud, and Hindi/Gujarati audio in uploads gets an English translation added to its searchable text.
 
 The AI key improves it (spelling fixes, better translation, sentiment, summary); without one it still transcribes, translates with Whisper and measures tone. Tone is an estimate from the audio, not a clinical measure.
-Models: `WHISPER_MODEL_MULTI` (default `small`) for Hindi, Gujarati and other languages, `WHISPER_MODEL_ACCURATE` (default `medium`) for the "High accuracy" switch, `WHISPER_MODEL` (default `base`) for quick English dictation. They download on first use (about 150 MB, 460 MB and 1.5 GB).
+**How the speech part works (and why):** plain Whisper is poor at Gujarati, Hindi and Marathi (in our tests on real recordings: word error rates of 70 to 100 percent), so each language has its own model:
+Gujarati `ukta-app/whisper-gujarati-ct2` (Whisper small tuned by IIT Madras), Hindi `collabora/faster-whisper-medium-hindi` (about 11 percent word errors in our test; `faster-whisper-small-hindi` for live dictation),
+Marathi generic `large-v3` unless `DOCBRAIN_MR_MODEL` points at a tuned CTranslate2 model, English `small` (`medium` with High accuracy). The language is detected by combining Whisper's probabilities with what the Gujarati and Hindi models
+actually write (common words of each language), because Gujarati, Hindi and Marathi sound alike. Translation to English is offline with NLLB-200 (distilled 1.3B; CC-BY-NC licence, so non-commercial use), so it never depends on an AI key or its daily limit.
+The AI key is only used for sentiment scores and the summary; without it a word list does the sentiment. Models download on first use into `HF_HOME` (about 0.5 to 1.5 GB each, 1.4 GB for translation).
 
 ## What it does
 

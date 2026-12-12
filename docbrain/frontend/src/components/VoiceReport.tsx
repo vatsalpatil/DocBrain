@@ -32,7 +32,8 @@ function Timeline({ r, now, onSeek }: { r: Report; now: number; onSeek: (t: numb
   )
 }
 
-export function VoiceReport({ r, audioUrl, onAskDoc }: { r: Report; audioUrl: string | null; onAskDoc?: (docId: number, q: string) => void }) {
+const LANG_LABEL: Record<string, string> = { gu: 'Gujarati', hi: 'Hindi', mr: 'Marathi', en: 'English' }
+export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report; audioUrl: string | null; onAskDoc?: (docId: number, q: string) => void; onReanalyse?: (lang: string) => void }) {
   const audio = useRef<HTMLAudioElement>(null)
   const [now, setNow] = useState(0)
   const [err, setErr] = useState('')
@@ -64,6 +65,17 @@ export function VoiceReport({ r, audioUrl, onAskDoc }: { r: Report; audioUrl: st
         </div>
         {err && <p role="alert" className="mt-2 text-sm text-red-400">{err}</p>}
       </div>
+
+      {r.language_confident === false && onReanalyse && (
+        <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+          <p className="font-medium text-amber-300">I am not sure this is {r.language_name}.</p>
+          <p className="mt-0.5 text-muted-foreground">Gujarati, Hindi and Marathi sound alike, and short sentences mixed with English are hard to tell apart. If the transcript looks wrong, analyse it again as:</p>
+          <div className="mt-2 flex flex-wrap gap-2">{['gu', 'hi', 'mr', 'en'].filter((l) => l !== r.language).map((l) => <button key={l} type="button" onClick={() => onReanalyse(l)} className="rounded-full border border-amber-500/50 px-3 py-1 text-xs font-medium hover:bg-amber-500/20">{LANG_LABEL[l]}{l === r.language_runner_up ? ' (next most likely)' : ''}</button>)}</div>
+        </div>
+      )}
+      {r.recording_quality_warning && (
+        <p role="status" className="rounded-xl border border-border bg-card/60 p-3 text-sm text-muted-foreground">Parts of this recording were hard to hear (noise, music, or several voices), so some words may be wrong. Lines marked "unsure" below are the least reliable. The High accuracy switch can help.</p>
+      )}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{tiles.map(([k, v]) => <div key={k} className="rounded-xl border border-border bg-card/60 p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="text-sm font-semibold">{v}</p></div>)}</div>
 
@@ -102,6 +114,7 @@ export function VoiceReport({ r, audioUrl, onAskDoc }: { r: Report; audioUrl: st
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => seek(s.start)} className="flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-xs hover:bg-border" aria-label={`Play from ${mmss(s.start)}`}><Play className="size-3" />{mmss(s.start)}</button>
                 <Chip tone={color(s.emotion)}>{s.emoji} {s.emotion} {Math.round(s.confidence * 100)}%</Chip>
+                {s.unsure && <Chip tone="#f59e0b">unsure</Chip>}
               </div>
               <p className="mt-1.5 text-[15px] leading-relaxed" lang={r.language}>{s.text}</p>
               {native && s.en && <p className="mt-0.5 text-sm text-muted-foreground">{s.en}</p>}

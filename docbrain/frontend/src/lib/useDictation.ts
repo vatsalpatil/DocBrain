@@ -99,7 +99,9 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     setPhase('listening'); setSeconds(0)
     x.timers.push(window.setInterval(() => setSeconds((v) => { if (v + 1 >= MAX_SECONDS) stopRef.current(); return v + 1 }), 1000))
     const Ctor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
-    if (Ctor && !sessionStorage.getItem(FAILED)) startBrowser(Ctor); else startWhisper()
+    // Gujarati and Hindi: our own speech models do better than the browser's on mixed-language speech (Gujarati with English words), so use them directly
+    const local = langRef.current === 'gu' || langRef.current === 'hi'
+    if (Ctor && !sessionStorage.getItem(FAILED) && !local) startBrowser(Ctor); else startWhisper()
   }, [startBrowser, startWhisper])
 
   const stop = useCallback(async () => {

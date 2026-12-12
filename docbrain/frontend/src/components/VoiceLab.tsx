@@ -65,12 +65,12 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
     setErr(''); setBlob({ b: f, name: f.name }); setDocId(''); setReport(null)
   }
 
-  async function analyse() {
+  async function analyse(forceLang?: string) {
     setErr(''); setReport(null)
     try {
       const url = docId !== '' ? `/api/documents/${docId}/file` : blob ? URL.createObjectURL(blob.b) : null
       setAudioUrl(url)
-      const { job_id } = await startVoiceJob({ file: docId === '' ? blob?.b : undefined, fileName: blob?.name, docId: docId === '' ? undefined : docId, language: lang, accuracy: accurate ? 'accurate' : 'fast', translate, save })
+      const { job_id } = await startVoiceJob({ file: docId === '' ? blob?.b : undefined, fileName: blob?.name, docId: docId === '' ? undefined : docId, language: forceLang ?? lang, accuracy: accurate ? 'accurate' : 'fast', translate, save })
       setJob({ id: job_id, progress: 0, stage: 'Starting', since: Date.now() }); setPct(0)
     } catch (e) { setErr((e as Error).message) }
   }
@@ -160,7 +160,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
           <label className="flex items-center gap-2" title="Uses a larger speech model: better for Gujarati and noisy audio, but slower"><input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={accurate} onChange={(e) => setAccurate(e.target.checked)} />High accuracy (slower)</label>
           <label className="flex items-center gap-2" title="Adds the recording and its transcript to Data sources so you can chat about it"><input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={save} onChange={(e) => setSave(e.target.checked)} />Save to my library</label>
           <span className="flex-1" />
-          <Button onClick={analyse} disabled={!ready} className="gap-2"><AudioLines className="size-4" />Analyse voice</Button>
+          <Button onClick={() => analyse()} disabled={!ready} className="gap-2"><AudioLines className="size-4" />Analyse voice</Button>
         </div>
         {model && !job && <p className="text-xs text-muted-foreground">{model.cached ? 'Speech model ready on this server.' : `The first analysis downloads the speech model once (${accurate ? 'about 1.5 GB' : lang === 'en' ? 'about 150 MB' : 'about 460 MB'}), then it is instant. It is being prepared now.`}</p>}
         {err && <p role="alert" className="text-sm text-red-400">{err}</p>}
@@ -189,7 +189,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
         )
       })()}
 
-      {report && <VoiceReport r={report} audioUrl={audioUrl} onAskDoc={onAskDoc} />}
+      {report && <VoiceReport r={report} audioUrl={audioUrl} onAskDoc={onAskDoc} onReanalyse={(l) => { setLang(l); void analyse(l) }} />}
     </div>
   )
 }

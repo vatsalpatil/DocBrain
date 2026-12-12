@@ -973,59 +973,88 @@ def test_tone_features_and_emotion_labels():
     assert voice.lexicon_sentiment("this is great and I am very happy") > 0.2 > -0.2 > voice.lexicon_sentiment("this is bad, I am sorry and upset")
 
 
-def _fake_audio(monkeypatch, lang="gu", segs=None):
-    from app import live_stt, voice
-    monkeypatch.setattr(voice, "decode", lambda p: np_concat())
-    segs = segs or [{"start": 0.0, "end": 2.0, "text": "नमस्ते मैं ठीक हूँ"}, {"start": 2.0, "end": 4.0, "text": "यह बहुत बुरा है"}]
-    calls = []
-    def fake(path, language=None, task="transcribe", model=None, **kw):
-        calls.append((language, task, model))
-        if task == "translate":
-            return {"text": "x", "segments": [{"start": 0.0, "end": 2.0, "text": "Hello, I am fine"}, {"start": 2.0, "end": 4.0, "text": "This is very bad"}], "language": lang}
-        return {"text": " ".join(s["text"] for s in segs), "segments": segs, "language": lang, "language_probability": 0.97, "duration": 4.0}
-    monkeypatch.setattr(live_stt, "analyze", fake)
-    return calls
-
-
 def np_concat():
     import numpy as np
     return np.concatenate([_voiced(300, 0.3, 2.0, 1.5), _voiced(130, 0.03, 2.0)])
 
 
-def test_voice_report_without_ai_uses_whisper_translation_and_fixes_gujarati_script(client, monkeypatch):
+def _fake_speech(monkeypatch, lang="gu", segs=None, detected=None, confident=True, logprob=-0.2):
+    """Replaces the speech engine: language detection, transcription and offline translation return canned results."""
+    from app import live_stt, voice
+    monkeypatch.setattr(voice, "decode", lambda p: np_concat())
+    segs = segs or [{"start": 0.0, "end": 2.0, "text": "नमस्ते मैं ठीक हूँ", "logprob": logprob}, {"start": 2.0, "end": 4.0, "text": "यह बहुत बुरा है", "logprob": logprob}]
+    calls = {"analyze": [], "detect": 0, "translate": []}
+    def fake_detect(path, on_event=None):
+        calls["detect"] += 1
+        return {"language": detected or lang, "probs": {lang: 0.6}, "scores": {}, "confident": confident, "runner_up": "hi"}
+    def fake_analyze(path, language=None, model=None, **kw):
+        calls["analyze"].append((language, model))
+        return {"text": " ".join(s["text"] for s in segs), "segments": [dict(s) for s in segs], "language": language, "duration": 4.0}
+    def fake_translate(texts, lang_, on_event=None):
+        calls["translate"].append(lang_)
+        return ["Hello, I am fine" if i == 0 else "This is very bad" for i, _ in enumerate(texts)]
+    monkeypatch.setattr(live_stt, "detect", fake_detect)
+    monkeypatch.setattr(live_stt, "analyze", fake_analyze)
+    monkeypatch.setattr(live_stt, "translate", fake_translate)
+    return calls
+
+
+def test_voice_report_detects_language_uses_its_own_model_and_translates_offline(client, monkeypatch):
     from app import settings, voice
-    calls = _fake_audio(monkeypatch, "gu")
+    calls = _fake_speech(monkeypatch, "gu")
     monkeypatch.setattr(settings, "api_key", lambda: None)
+    r = voice.build_report("x.wav", "clip.wav")                    # no language chosen: detection decides
+    assert calls["detect"] == 1 and calls["analyze"][0] == ("gu", "gu")        # the Gujarati model, not plain Whisper
+    assert calls["translate"] == ["gu"] and r["translation_engine"].startswith("NLLB")
+    assert r["language"] == "gu" and r["language_chosen_by"] == "detection" and r["language_confident"] is True
+    assert r["segments"][0]["text"] == "નમસ્તે મૈં ઠીક હૂઁ" and r["segments"][0]["en"] == "Hello, I am fine"     # Gujarati script from Devanagari output
+    assert r["segments"][0]["emotion"] in ("Excited", "Neutral", "Positive") and r["segments"][1]["emotion"] in ("Sad", "Calm", "Negative")
+    assert r["sentiment_by"] == "words" and "Tone of voice" in voice.report_markdown(r)
+
+
+def test_choosing_a_language_skips_detection_and_unsure_detection_is_reported(client, monkeypatch):
+    from app import settings, voice
+    monkeypatch.setattr(settings, "api_key", lambda: None)
+    calls = _fake_speech(monkeypatch, "hi")
+    r = voice.build_report("x.wav", "clip.wav", language="hi")
+    assert calls["detect"] == 0 and calls["analyze"][0] == ("hi", "hi") and r["language_chosen_by"] == "you" and r["language_confident"] is True
+    calls = _fake_speech(monkeypatch, "gu", confident=False)
     r = voice.build_report("x.wav", "clip.wav")
-    assert r["language"] == "gu" and r["language_name"] == "Gujarati" and r["translation_engine"] == "whisper"
-    assert r["segments"][0]["text"] == "નમસ્તે મૈં ઠીક હૂઁ" and r["segments"][0]["en"] == "Hello, I am fine"       # Gujarati script + English
-    assert ("gu", "translate", "small") in calls
-    assert r["segments"][1]["emotion"] in ("Sad", "Calm", "Negative") and r["segments"][0]["emotion"] in ("Excited", "Neutral", "Positive")  # loud vs quiet, happy vs bad
-    assert {"emotion", "arousal", "valence", "confidence"} <= set(r["segments"][0]) and r["stats"]["words_per_minute"] > 0
-    assert "Tone of voice" in voice.report_markdown(r) and "English translation" in voice.report_markdown(r)
+    assert r["language_confident"] is False and r["language_runner_up"] == "hi"        # the page then offers to re-analyse as another language
 
 
-def test_voice_report_with_ai_polishes_text_and_reports_tone_vs_words(client, monkeypatch):
+def test_doubtful_speech_is_marked_unsure_and_sentiment_comes_from_ai_when_available(client, monkeypatch):
     import json as _j
     from app import ai, settings, voice
-    _fake_audio(monkeypatch, "hi")
+    _fake_speech(monkeypatch, "hi", logprob=-1.4)
     monkeypatch.setattr(settings, "api_key", lambda: "k")
-    def fake_complete(system, user, max_tokens=1200, meta=None):
-        if "transcript editor" in system:
-            return _j.dumps({"segments": [{"i": 0, "native": "नमस्ते, मैं ठीक हूँ।", "en": "Hello, I am fine.", "sentiment": 0.8}, {"i": 1, "native": "यह बहुत बुरा है।", "en": "This is very bad.", "sentiment": -0.8}]})
-        return _j.dumps({"summary": "A short greeting and a complaint.", "key_points": ["Greeting"], "action_items": ["Fix the problem"], "topics": ["feedback"], "overall_sentiment": "mixed"})
-    monkeypatch.setattr(ai, "complete", fake_complete)
+    monkeypatch.setattr(ai, "complete", lambda system, user, max_tokens=1200, meta=None, **kw: _j.dumps({"scores": [0.8, -0.8]}))
     r = voice.build_report("x.wav", "clip.wav", language="hi")
-    assert r["translation_engine"] == "ai" and r["segments"][0]["text"] == "नमस्ते, मैं ठीक हूँ।" and r["summary"].startswith("A short greeting")
-    assert r["action_items"] == ["Fix the problem"] and r["overall"]["sentiment"] == "mixed"
-    # segment 2: the words are very negative; the quiet, slow voice agrees, so that is not a mismatch. Segment 1: loud voice and happy words agree too.
-    assert r["mismatches"] == []
+    assert r["sentiment_by"] == "ai" and [s["text_sentiment"] for s in r["segments"]] == [0.8, -0.8]
+    assert all(s["unsure"] for s in r["segments"]) and r["recording_quality_warning"] is True
+
+
+def test_language_id_uses_the_words_each_model_writes():
+    from app import langid
+    probs = {"en": 0.05, "hi": 0.62, "gu": 0.13, "mr": 0.2}      # Whisper leans Hindi, but the Gujarati model wrote real Gujarati words
+    best, info = langid.decide(probs, "આજે ડાયમંડનો રેટ કેટલો છે", "आज है डायमंड नो रेट केटलोड छे")
+    assert best == "gu"
+    best, _ = langid.decide({"en": 0.0, "hi": 0.3, "gu": 0.1, "mr": 0.6}, "મને ડેટા", "मला हा डेटा सारांश करून द्या आणि मी आहे")
+    assert best == "mr"
+    best, _ = langid.decide({"en": 0.0, "hi": 0.9, "gu": 0.05, "mr": 0.05}, "હૈ મૈં", "मुझे यह डेटा सारांश करके दो क्या है")
+    assert best == "hi"
+
+
+def test_offline_sentiment_words_understand_negation_and_intensity():
+    from app import voice
+    assert voice.lexicon_sentiment("the service is not good") < 0 < voice.lexicon_sentiment("the service is very good")
+    assert voice.lexicon_sentiment("this is not bad") > voice.lexicon_sentiment("this is bad")
 
 
 def test_voice_job_api_saves_recording_to_library_with_report(client, tmp_path, monkeypatch):
     import time, wave
     from app import settings
-    _fake_audio(monkeypatch, "hi")
+    _fake_speech(monkeypatch, "hi")
     monkeypatch.setattr(settings, "api_key", lambda: None)
     wav = tmp_path / "clip.wav"
     with wave.open(str(wav), "wb") as w:
@@ -1073,30 +1102,6 @@ def test_hindi_question_when_translation_fails_says_so_instead_of_guessing(clien
     assert "अनुवाद" in "".join(e.get("text", "") for e in ev)
 
 
-def test_voice_polishing_starts_while_whisper_is_still_transcribing(monkeypatch):
-    import json as _j
-    import numpy as np
-    from app import live_stt, settings, voice
-    segs = [{"start": float(i * 2), "end": float(i * 2 + 2), "text": f"वाक्य {i}"} for i in range(26)]
-    monkeypatch.setattr(voice, "decode", lambda p: np.concatenate([_voiced(220, 0.2, 2.0)] * 26))
-    monkeypatch.setattr(settings, "api_key", lambda: "k")
-    calls = []
-    def fake_polish(texts, lang, translate):
-        calls.append((len(texts), len(sent_final)))      # how many segments Whisper had produced when this batch started
-        return [{"native": t, "en": f"sentence {t[-1]}", "sentiment": 0.1} for t in texts]
-    sent_final = []
-    monkeypatch.setattr(voice, "polish_chunk", fake_polish)
-    monkeypatch.setattr(voice, "ai_summary", lambda *a, **k: None)
-    def fake_analyze(path, on_event=None, **kw):
-        for i, sg in enumerate(segs):
-            sent_final.append(sg)
-            on_event({"stage": "transcribe", "progress": (i + 1) / len(segs), "segment": sg, "language": "hi"})
-        return {"text": "x", "segments": segs, "language": "hi", "language_probability": 0.9, "duration": 52.0}
-    monkeypatch.setattr(live_stt, "analyze", fake_analyze)
-    r = voice.build_report("x.wav", "long.wav")
-    assert calls and calls[0][1] < 26                      # the first batch left before transcription finished
-    assert sum(c[0] for c in calls) == 26 and len(r["segments"]) == 26 and r["segments"][25]["en"] == "sentence 5"
-
 
 def test_pdf_export_keeps_gujarati_and_hindi_letters():
     import pymupdf
@@ -1116,3 +1121,15 @@ def test_sentiment_question_finds_the_analysed_recordings_and_answers_about_lang
     assert hit and hit[0]["name"] == "call.mp3" and "Sad" in hit[0]["text"] and "A customer waits" in hit[0]["text"]
     assert store.voice_hits("what is the gross margin") == []
     assert "Marathi" in ai.FORMAT_BASE and "Voice Lab" in ai.FORMAT_BASE
+
+
+def test_english_words_inside_gujarati_hindi_and_marathi_are_restored_before_translation():
+    from app import langid, loanwords
+    known = langid.GU | langid.HI | langid.MR
+    r = lambda t: loanwords.restore(t, known)[0]
+    assert r("મને દેતા સમ્રાઇઝ કરીને આપો") == "મને data summarize કરીને આપો"          # the recruiter's phrase, badly heard: "data summarize"
+    assert "stock report" in r("કાલે મીટીંગમાં આપણે સ્ટોક રિપોર્ટ બતાવીશું") and "meeting" in r("કાલે મીટીંગમાં આપણે સ્ટોક રિપોર્ટ બતાવીશું")
+    assert r("मुझे ये देटा समराइस करके दू") == "मुझे ये data summarize करके दू"
+    assert r("આજે ડાયમેન્ટનો રેટ કેટલો છે") == "આજે diamond નો rate કેટલો છે"           # a postposition glued to the word is kept
+    for plain in ("તમે કેમ છો મને ખબર નથી", "આ પોલીસ સ્ટેશન ક્યાં છે", "આપણે કાલે મળીશું"):
+        assert r(plain) == plain                                                   # ordinary words and "police" are never touched

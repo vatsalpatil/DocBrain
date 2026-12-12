@@ -593,24 +593,40 @@ def voice_status(job_id: str):
     return out
 
 
-def _model_cached(name: str) -> bool:
-    """Is this Whisper model already on disk? (huggingface_hub only: ctranslate2 must not be imported in the API process.)"""
-    try:
-        from huggingface_hub import snapshot_download
-        snapshot_download(f"Systran/faster-whisper-{name}", allow_patterns=["config.json", "model.bin"], local_files_only=True)
-        return True
-    except Exception:
-        return False
+def _models_cached(names: list[str]) -> bool:
+    """Are these speech models already on disk? (huggingface_hub only: ctranslate2 must not be imported in the API process.)"""
+    from . import stt_models
+    from huggingface_hub import snapshot_download
+    for n in names:
+        repo = stt_models.SPECS[n][0] if n in stt_models.SPECS else f"Systran/faster-whisper-{n}"
+        if repo.startswith("http"):
+            continue
+        try:
+            snapshot_download(repo, allow_patterns=["config.json", "model.bin"], local_files_only=True)
+        except Exception:
+            return False
+    return True
 
 
 @app.post("/api/voice/warmup")
 def voice_warmup(language: str = Form("auto"), accuracy: str = Form("fast")):
-    """Called when the Voice Lab opens or the options change: downloads (first time only) and loads the speech model in the background,
-    so the first analysis starts at once."""
-    model = voice.pick_model(None if language == "auto" else language, "accurate" if accuracy == "accurate" else "fast")
-    cached = _model_cached(model)
-    threading.Thread(target=lambda: live_stt.preload(model), daemon=True).start()
-    return {"model": model, "cached": cached}
+    """Called when the Voice Lab opens or the options change: downloads (first time only) and loads the models this language needs in the background,
+    so the first analysis starts at once. Gujarati, Hindi and Marathi each have their own speech model, plus the translation model."""
+    acc = "accurate" if accuracy == "accurate" else "fast"
+    langs = ["gu", "hi"] if language == "auto" else [language]
+    need = ["small"] + [voice.pick_model(x, acc) for x in langs]
+    if language == "en":
+        need = [voice.pick_model("en", acc)]
+    cached = _models_cached(need)
+    def go():
+        for n in need:
+            try: live_stt.preload(n)
+            except Exception: pass
+        if language != "en":
+            try: live_stt.batch.call({"preload": "translation"})
+            except Exception: pass
+    threading.Thread(target=go, daemon=True).start()
+    return {"model": need[-1], "models": need, "cached": cached}
 
 
 @app.get("/api/documents/{doc_id}/voice")

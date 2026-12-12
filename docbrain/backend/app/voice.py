@@ -164,12 +164,27 @@ _POS = set("good great excellent happy glad love wonderful amazing awesome fanta
 _NEG = set("bad worst sad angry hate terrible awful poor disappointed disappointing unfortunately sorry problem problems fail failed failure wrong never no not cannot lost loss difficult worried worry afraid upset regret pain complaint broken delay delayed slow".split())
 
 
+_NEGATORS = {"not", "no", "never", "n't", "cannot", "without", "hardly"}
+_INTENS = {"very": 1.5, "so": 1.4, "extremely": 1.8, "really": 1.4, "too": 1.3, "much": 1.2}
+
+
 def lexicon_sentiment(text: str) -> float:
-    w = re.findall(r"[a-z']+", text.lower())
+    """Word-list sentiment of English text with simple negation ("not good") and intensity ("very good"). A fallback when no AI model is available."""
+    w = re.findall(r"[a-z']+", text.lower().replace("n't", " not"))
     if not w:
         return 0.0
-    p, n = sum(x in _POS for x in w), sum(x in _NEG for x in w)
-    return float(np.clip((p - n) / math.sqrt(len(w)) * 1.5, -1, 1))
+    tot = 0.0
+    for i, x in enumerate(w):
+        v = 1.0 if x in _POS else -1.0 if x in _NEG else 0.0
+        if not v:
+            continue
+        prev = w[max(0, i - 3):i]
+        if any(p in _NEGATORS for p in prev):
+            v = -0.8 * v
+        for p in prev:
+            v *= _INTENS.get(p, 1.0)
+        tot += v
+    return float(np.clip(tot / math.sqrt(len(w)) * 1.5, -1, 1))
 
 
 def _json_from(text: str):
@@ -182,33 +197,30 @@ def _json_from(text: str):
         return None
 
 
-def polish_chunk(texts: list[str], lang: str, translate: bool) -> list[dict] | None:
-    """One batch (up to 20 segments) -> per segment {native, en, sentiment}, from the AI model. None when it gave nothing usable."""
-    name = LANG_NAMES.get(lang, lang)
-    want_native = lang not in ("en", "") and lang is not None
-    sys_p = (f"You are a careful {name} speech-transcript editor and translator. The input is a JSON list of speech-recognition segments"
-             + (f" in {name}; spelling is often phonetic and wrong. " if want_native else ". ")
-             + ("Fix the spelling of each segment in correct " + name + " script without adding or removing meaning. " if want_native else "")
-             + ("Also translate each segment into natural English. " if translate or not want_native else "")
-             + "Also give a sentiment score of the MEANING of the words from -1 (very negative) to 1 (very positive). "
-             + 'Reply with JSON only: {"segments":[{"i":0,"native":"...","en":"...","sentiment":0.0}]}')
-    txt = ai.complete(sys_p, json.dumps([{"i": j, "text": t} for j, t in enumerate(texts)], ensure_ascii=False), max_tokens=2400)
+def sentiment_chunk(en_texts: list[str]) -> list[float] | None:
+    """Sentiment of the MEANING of each English sentence, -1 (very negative) to 1 (very positive), from the AI model. None when it gives nothing usable.
+    It only scores sentences: it never rewrites or translates anything."""
+    if not settings.api_key() or not en_texts:
+        return None
+    sys_p = ("You score the sentiment of sentences from a spoken recording. For each numbered sentence give a score from -1 (very negative: anger, complaint, sadness, problem) "
+             "to 1 (very positive: thanks, praise, happiness, good news); 0 is neutral or a plain question or fact. Reply with JSON only: {\"scores\":[0.0, ...]} with exactly one number per sentence, in order.")
+    txt = ai.complete(sys_p, "\n".join(f"{i + 1}. {t}" for i, t in enumerate(en_texts)), max_tokens=600, timeout=40, models=3)
     data = _json_from(txt) if txt else None
-    got = {d.get("i"): d for d in data.get("segments", []) if isinstance(d, dict)} if isinstance(data, dict) else {}
-    return [got.get(j, {}) for j in range(len(texts))] if got else None
+    sc = data.get("scores") if isinstance(data, dict) else None
+    if isinstance(sc, list) and len(sc) == len(en_texts) and all(isinstance(x, (int, float)) for x in sc):
+        return [float(np.clip(x, -1, 1)) for x in sc]
+    return None
 
 
-def ai_polish(segs: list[dict], lang: str, translate: bool) -> list[dict] | None:
-    """All segments, chunks of 20 sent at the same time. None if there is no key or no usable reply."""
-    if not settings.api_key():
-        return None
-    from concurrent.futures import ThreadPoolExecutor
-    chunks = [segs[i:i + 20] for i in range(0, len(segs), 20)]
-    with ThreadPoolExecutor(max_workers=min(3, len(chunks))) as ex:
-        parts = list(ex.map(lambda c: polish_chunk([x["text"] for x in c], lang, translate), chunks))
-    if all(p is None for p in parts):
-        return None
-    return [d for chunk, p in zip(chunks, parts) for d in (p if p is not None else [{} for _ in chunk])]
+def sentiments(en_texts: list[str]) -> tuple[list[float], str]:
+    """(scores, who made them): the AI model when it answers, else a word-list score on the English translation."""
+    out: list[float] = []
+    for i in range(0, len(en_texts), 25):
+        got = sentiment_chunk(en_texts[i:i + 25])
+        if got is None:
+            return [round(lexicon_sentiment(t), 2) for t in en_texts], "words"
+        out += got
+    return [round(x, 2) for x in out], "ai"
 
 
 def ai_summary(en_text: str, lang_name: str) -> dict | None:
@@ -232,109 +244,91 @@ def mmss(t: float) -> str:
 
 
 def pick_model(language: str | None, accuracy: str) -> str:
-    """Speech model for a job: the large one on request, the small multilingual one by default, and the quick base model for plain English."""
-    if accuracy == "accurate":
-        return os.getenv("WHISPER_MODEL_ACCURATE", "medium")
-    if language == "en":
-        return os.getenv("WHISPER_MODEL", "base")
-    return os.getenv("WHISPER_MODEL_MULTI", "small")
+    """Speech model for a language: Gujarati, Hindi and Marathi have their own fine-tuned models (plain Whisper is far less accurate on them);
+    English uses small, or medium for High accuracy."""
+    if language in ("gu", "hi", "mr"):
+        return language
+    if language == "en" or language is None:
+        return os.getenv("WHISPER_MODEL_ACCURATE", "medium") if accuracy == "accurate" else os.getenv("WHISPER_MODEL_MULTI", "small")
+    return os.getenv("WHISPER_MODEL_ACCURATE", "medium")
 
 
 def build_report(path: str, name: str, *, language: str | None = None, accuracy: str = "fast", translate: bool = True,
                  progress: Callable[..., None] | None = None) -> dict:
     prog = progress or (lambda *a, **k: None)
     lang_arg = None if language in (None, "", "auto") else language
-    model = pick_model(lang_arg, accuracy)
 
     prog(0.01, "Reading the audio")
     samples = decode(path)
     total = len(samples) / SR
     if total < 0.3:
         raise RuntimeError("That recording is too short.")
-    prog(0.04, "Preparing the speech model", duration=round(total, 1), model=model)
+    prog(0.04, "Preparing the speech models", duration=round(total, 1))
 
-    from concurrent.futures import ThreadPoolExecutor
-    ai_on = bool(settings.api_key())
-    pool = ThreadPoolExecutor(max_workers=3)
-    seen: list[dict] = []                      # segments as Whisper produces them
-    early: list[tuple[int, int, object]] = []  # (first, count, future): batches already being tidied by the AI model while Whisper keeps going
-    sent = [0]
-    live_lang = [lang_arg]
-    partial: list[dict] = []
-
-    def send(final: bool = False):
-        while ai_on and live_lang[0] and (len(seen) - sent[0] >= 12 or (final and len(seen) > sent[0])):
-            chunk = seen[sent[0]:sent[0] + 20]
-            texts = [fix_script(c["text"], live_lang[0]) for c in chunk]
-            early.append((sent[0], len(chunk), pool.submit(polish_chunk, texts, live_lang[0], translate)))
-            sent[0] += len(chunk)
-
-    def on_event(m: dict):
+    def on_event(m: dict, lo: float, hi: float, what: str):
         st = m.get("stage")
         if st == "download":
-            prog(0.04 + 0.26 * m["progress"], f"Downloading the speech model, one time only ({m['mb']} of {m['total_mb']} MB)", download=True)
+            prog(lo + (hi - lo) * 0.5 * m["progress"], f"Downloading the {m.get('model', 'speech')} model, one time only ({m['mb']} of {m['total_mb']} MB)", download=True)
         elif st == "load":
-            prog(0.31, "Loading the speech model")
+            prog(lo + (hi - lo) * 0.5, f"Loading the {m.get('model', 'speech')} model")
+        elif st == "retry":
+            prog(lo + (hi - lo) * 0.6, "Checking a doubtful stretch again")
         elif st == "transcribe":
-            if m.get("language"):
-                live_lang[0] = live_lang[0] or m["language"]
             if m.get("segment") and m["segment"]["text"].strip():
-                partial.append(m["segment"]); seen.append(m["segment"]); send()
-            prog(0.33 + 0.37 * m["progress"], "Transcribing", partial=list(partial[-40:]))
+                partial.append(m["segment"])
+            prog(lo + (hi - lo) * (0.2 + 0.8 * m["progress"]), what, partial=list(partial[-40:]))
 
-    res = live_stt.analyze(path, language=lang_arg, model=model, on_event=on_event, vad=True)
-    lang = res.get("language") or lang_arg or "en"
-    segs = [s for s in res.get("segments", []) if s["text"].strip()] or ([{"start": 0.0, "end": round(total, 2), "text": res.get("text", "").strip()}] if res.get("text", "").strip() else [])
+    partial: list[dict] = []
+    # 1) which language? (not needed when the person chose one)
+    detected = None
+    if lang_arg is None:
+        prog(0.06, "Detecting the language")
+        detected = live_stt.detect(path, on_event=lambda m: on_event(m, 0.05, 0.2, "Detecting the language"))
+        lang_guess = detected["language"]
+    else:
+        lang_guess = lang_arg
+    model = pick_model(lang_guess, accuracy)
+
+    # 2) speech to text with the model made for that language
+    prog(0.2, "Transcribing", duration=round(total, 1))
+    res = live_stt.analyze(path, language=lang_guess, model=model, on_event=lambda m: on_event(m, 0.2, 0.62, "Transcribing"), vad=True,
+                           beam=5 if (accuracy == "accurate" and lang_guess != "en") else 1)
+    lang = lang_guess
+    segs = [s for s in res.get("segments", []) if s["text"].strip()] or ([{"start": 0.0, "end": round(total, 2), "text": res.get("text", "").strip(), "logprob": -0.5}] if res.get("text", "").strip() else [])
     if not segs:
         raise RuntimeError("No speech was found in that recording.")
     for s in segs:
         s["text"] = fix_script(s["text"], lang)
+        s["unsure"] = float(s.get("logprob", 0)) < -1.0     # Whisper itself was not confident about this stretch
     words = lambda t: max(1, len(t.split()))
-    n_words = [words(s["text"]) for s in segs]            # pace comes from what Whisper heard, before any spelling clean-up
+    n_words = [words(s["text"]) for s in segs]
 
     non_en = lang != "en"
-    prog(0.72, "Translating and checking the wording, and measuring the voice" if non_en else "Reading the meaning of the words, and measuring the voice")
+    prog(0.66, "Translating to English" if (non_en and translate) else "Measuring the voice")
     from concurrent.futures import ThreadPoolExecutor
+
     def measure():
         out = []
         for s, nw in zip(segs, n_words):
             a, b = int(s["start"] * SR), max(int(s["end"] * SR), int(s["start"] * SR) + 1)
             out.append(segment_features(samples[a:b], nw))
         return out
-    with ThreadPoolExecutor(max_workers=2) as ex:        # the AI model (network) and the audio measurements (CPU) run at the same time
+
+    with ThreadPoolExecutor(max_workers=1) as ex:        # audio measurements (CPU) alongside the translation
         f_feats = ex.submit(measure)
-        polished = None
-        if early or ai_on:
-            send(final=True)
-            if sent[0] == len(segs) and early:        # the batches started during transcription cover everything
-                parts = [(a, n, f.result()) for a, n, f in early]
-                if all(p is not None for _, _, p in parts):
-                    polished = [d for _, _, p in sorted(parts, key=lambda x: x[0]) for d in p]
-            if polished is None and ai_on:
-                polished = ai_polish(segs, lang, translate)
+        engine = None
+        if non_en and translate:
+            tr = live_stt.translate([s["text"] for s in segs], lang, on_event=lambda m: on_event(m, 0.62, 0.78, "Translating to English"))
+            for s, e in zip(segs, tr):
+                s["en"] = e
+            engine = "NLLB-200 (offline)"
         feats = f_feats.result()
-    engine = "ai" if polished else None
-    if polished:
-        for s, p in zip(segs, polished):
-            if non_en and p.get("native"):
-                s["text"] = fix_script(str(p["native"]), lang)
-            s["en"] = str(p.get("en") or (s["text"] if not non_en else "")).strip()
-            s["text_sentiment"] = float(np.clip(float(p.get("sentiment", 0) or 0), -1, 1)) if p.get("sentiment") is not None else None
-    if non_en and translate and not all(s.get("en") for s in segs):      # no AI key (or it failed): Whisper translates to English itself
-        prog(0.8, "Translating to English")
-        tr = live_stt.analyze(path, language=lang, task="translate", model=model)
-        tsegs = tr.get("segments", [])
-        for s in segs:
-            if s.get("en"):
-                continue
-            mid = (s["start"] + s["end"]) / 2
-            hit = [t["text"] for t in tsegs if t["start"] - 0.4 <= mid <= t["end"] + 0.4]
-            s["en"] = " ".join(hit).strip()
-        engine = engine or "whisper"
     for s in segs:
         s.setdefault("en", s["text"] if not non_en else "")
-        if s.get("text_sentiment") is None:
-            s["text_sentiment"] = round(lexicon_sentiment(s["en"]), 2) if s["en"] else 0.0
+    prog(0.8, "Reading the sentiment of the words")
+    scores, who = sentiments([s["en"] or s["text"] for s in segs])
+    for s, sc in zip(segs, scores):
+        s["text_sentiment"] = sc
 
     prog(0.88, "Working out the emotion of each sentence")
     for s, f in zip(segs, feats):
@@ -379,8 +373,12 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     trend = float(np.mean([s["arousal"] for s in segs[half:]]) - np.mean([s["arousal"] for s in segs[:half]])) if len(segs) >= 2 else 0.0
     prog(1.0, "Done")
     rep = {
-        "name": name, "language": lang, "language_name": LANG_NAMES.get(lang, lang), "language_probability": res.get("language_probability"),
-        "duration": round(total, 1), "model": model, "translation_engine": engine if non_en else None, "ai_used": engine == "ai" or bool(info),
+        "name": name, "language": lang, "language_name": LANG_NAMES.get(lang, lang),
+        "language_probability": round(max((detected or {}).get("probs", {}).values(), default=0.0), 2) if detected else None,
+        "language_chosen_by": "you" if lang_arg else "detection", "language_scores": (detected or {}).get("scores"),
+        "language_confident": True if lang_arg else bool((detected or {}).get("confident", True)), "language_runner_up": (detected or {}).get("runner_up"),
+        "sentiment_by": who, "unsure_segments": sum(1 for s in segs if s.get("unsure")),
+        "duration": round(total, 1), "model": model, "translation_engine": engine if non_en else None, "recording_quality_warning": bool(segs and sum(1 for s in segs if s.get("unsure")) / len(segs) > 0.4), "ai_used": who == "ai" or bool(info),
         "overall": {"emotion": overall, "emoji": EMOTIONS[overall], "confidence": oconf, "arousal": round(mean_ar, 2), "valence": round(mean_val, 2),
                     "sentiment": summary.get("overall_sentiment") or ("positive" if mean_val > 0.2 else "negative" if mean_val < -0.2 else "neutral"),
                     "energy_trend": "rising" if trend > 0.2 else "falling" if trend < -0.2 else "steady"},
@@ -390,7 +388,8 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         "distribution": dist, "mismatches": flags,
         "summary": summary.get("summary", ""), "key_points": summary.get("key_points", []), "action_items": summary.get("action_items", []), "topics": summary.get("topics", []),
         "segments": [{"start": s["start"], "end": s["end"], "text": s["text"], "en": s["en"], "emotion": s["emotion"], "emoji": s["emoji"], "confidence": s["confidence"],
-                      "arousal": s["arousal"], "valence": s["valence"], "valence_tone": s["valence_tone"], "text_sentiment": round(s["text_sentiment"], 2)} for s in segs],
+                      "arousal": s["arousal"], "valence": s["valence"], "valence_tone": s["valence_tone"], "text_sentiment": round(s["text_sentiment"], 2),
+                      "unsure": bool(s.get("unsure"))} for s in segs],
         "note": "Tone is estimated from pitch, loudness, pace and pauses compared with this speaker's own average, then combined with the sentiment of the words. It is a guide, not a clinical measure.",
     }
     rep["markdown"] = report_markdown(rep)

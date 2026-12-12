@@ -162,9 +162,9 @@ export const getActivity = () => fetch('/api/activity').then(j<Activity>)
 export const clearActivity = () => fetch('/api/activity', { method: 'DELETE' }).then(j<{ ok: boolean }>)
 
 // ---- Voice Lab
-export type VoiceSegment = { start: number; end: number; text: string; en: string; emotion: string; emoji: string; confidence: number; arousal: number; valence: number; valence_tone: number; text_sentiment: number }
+export type VoiceSegment = { start: number; end: number; text: string; en: string; emotion: string; emoji: string; confidence: number; arousal: number; valence: number; valence_tone: number; text_sentiment: number; unsure?: boolean }
 export type VoiceReport = {
-  name: string; language: string; language_name: string; language_probability: number | null; duration: number; model: string; translation_engine: string | null; ai_used: boolean; doc_id?: number
+  name: string; language: string; language_name: string; language_probability: number | null; language_confident?: boolean; language_runner_up?: string | null; recording_quality_warning?: boolean; sentiment_by?: string; unsure_segments?: number; duration: number; model: string; translation_engine: string | null; ai_used: boolean; doc_id?: number
   overall: { emotion: string; emoji: string; confidence: number; arousal: number; valence: number; sentiment: string; energy_trend: string }
   stats: { speech_seconds: number; pause_seconds: number; words_per_minute: number; pitch_hz: number | null; pitch_variation_semitones: number; loudness_db: number; segments: number }
   distribution: { emotion: string; emoji: string; share: number }[]

@@ -1,56 +1,32 @@
-"""Speech-to-text child process (faster-whisper).
+"""Speech and translation child process (faster-whisper + CTranslate2).
 
 Why a separate process: ctranslate2/PyAV crash the whole interpreter on Windows when loaded after lxml/Pillow/pypdf, so isolating it keeps the API alive.
 
   python -m app.whisper_worker FILE        one file, prints {"text": ...} as the last line (used for uploads)
-  python -m app.whisper_worker --serve     long-lived: reads one JSON request per line, loads each model once, writes JSON lines back:
-        request   {"path": "...", "model": "base|small|...", "language": "hi|gu|en|null", "task": "transcribe|translate", "vad": true}
-                  {"preload": "small"}                                   (load, and if needed download, a model ahead of time)
-        events    {"stage": "download", "progress": 0.4, "mb": 600, "total_mb": 1500}      model download progress
-                  {"stage": "load"}                                                          loading the model into memory
-                  {"stage": "transcribe", "progress": 0.42, "segment": {"start", "end", "text"}}   one per recognised segment
-        answer    {"text", "segments": [...], "language", "language_probability", "duration"}  or  {"preloaded": "small"}  or  {"error": "..."}
+  python -m app.whisper_worker --serve     long-lived: reads one JSON request per line, keeps models loaded, writes JSON lines back.
+    requests
+      {"path", "model": "base|small|medium|large-v3|gu|hi|mr", "language": "hi|gu|en|null", "task": "transcribe|translate", "vad": true, "beam": 1}
+      {"detect": path}                                     which of English, Hindi, Gujarati, Marathi is spoken (see detect())
+      {"translate": [texts], "lang": "gu"}                 offline translation to English with NLLB
+      {"preload": "gu"}                                    load (and, the first time, download) a model ahead of time
+    events    {"stage": "download"|"load"|"transcribe"|"retry", ...}
+    answers   transcript {"text","segments":[{"start","end","text","logprob"}],"language","language_probability","duration"} | {"language","probs","scores"} | {"translations":[...]} | {"preloaded"} | {"error"}
 A plain path on a line (no JSON) is still accepted.
 """
 import json
+import math
 import os
 import sys
 
+from app import stt_models
+
 DEFAULT_MODEL = os.getenv("WHISPER_MODEL", "base")            # quick English dictation
-MULTI_MODEL = os.getenv("WHISPER_MODEL_MULTI", "small")        # Hindi, Gujarati and other languages need a bigger model to be accurate
 THREADS = min(8, os.cpu_count() or 4)
-_FILES = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]
-
-
-def local_model(name: str, emit) -> str:
-    """Folder of a model, downloading it first (with progress events) if it is not on this computer yet. Falls back to the model name."""
-    try:
-        from faster_whisper.utils import _MODELS
-        from huggingface_hub import snapshot_download
-        from huggingface_hub.utils import tqdm as hf_tqdm
-        repo = _MODELS.get(name)
-        if not repo:
-            return name
-        try:
-            return snapshot_download(repo, allow_patterns=_FILES, local_files_only=True)          # already downloaded
-        except Exception:
-            pass
-        last = [-1.0]
-
-        class Bar(hf_tqdm):
-            def update(self, n=1):
-                r = super().update(n)
-                if self.total and self.total > 5_000_000 and self.n / self.total - last[0] >= 0.01:   # the big model file
-                    last[0] = self.n / self.total
-                    emit({"stage": "download", "progress": round(self.n / self.total, 3), "mb": round(self.n / 1e6), "total_mb": round(self.total / 1e6), "model": name})
-                return r
-        return snapshot_download(repo, allow_patterns=_FILES, tqdm_class=Bar)
-    except Exception:
-        return name
+SUPPORTED = ["en", "hi", "gu", "mr"]
 
 
 def _bad(text: str, lang: str | None) -> bool:
-    """Did a greedy pass go wrong? Whisper sometimes loops on one syllable or slips into the wrong script, and only a retry at a higher temperature fixes that."""
+    """Did a greedy pass go wrong? Whisper sometimes loops on one syllable or slips into the wrong script; only a retry at a higher temperature fixes that."""
     import zlib
     t = text.strip()
     if len(t) < 20:
@@ -60,59 +36,135 @@ def _bad(text: str, lang: str | None) -> bool:
     expect = {"hi": (0x0900, 0x097F), "mr": (0x0900, 0x097F), "ne": (0x0900, 0x097F), "gu": (0x0A80, 0x0AFF), "en": (0x0041, 0x024F)}.get(lang or "")
     letters = [c for c in t if c.isalpha()]
     if expect and letters:
-        ok = sum(expect[0] <= ord(c) <= expect[1] for c in letters) + (sum(0x0900 <= ord(c) <= 0x097F for c in letters) if lang == "gu" else 0)   # Gujarati is written in Devanagari letters by Whisper
+        ok = sum(expect[0] <= ord(c) <= expect[1] for c in letters) + (sum(0x0900 <= ord(c) <= 0x097F for c in letters) if lang == "gu" else 0)
         return ok / len(letters) < 0.6
     return False
 
 
-def _decode(model, req: dict, emit, retry: bool) -> dict:
-    lang = req.get("language")
-    lang = None if lang in (None, "", "auto") else lang
+def _decode(model, audio, req: dict, emit, retry: bool, lang: str | None) -> dict:
     kw = {"vad_filter": True, "vad_parameters": {"min_silence_duration_ms": 400}} if req.get("vad") else {}   # skip long silences: faster
-    # One greedy pass is several times faster: Whisper's default retries a doubtful stretch up to six times at higher temperatures. The retry is kept as a safety net.
-    temp = [0.0, 0.2, 0.4, 0.6] if retry else 0.0
-    segs, info = model.transcribe(req["path"], language=lang, task=req.get("task", "transcribe"), beam_size=int(req.get("beam", 1)),
-                                  condition_on_previous_text=False, temperature=temp, **kw)
+    temp = [0.0, 0.2, 0.4, 0.6] if retry else 0.0      # one greedy pass is several times faster than Whisper's default retries; the retry is a safety net
+    segs, info = model.transcribe(audio, language=lang, task=req.get("task", "transcribe"), beam_size=int(req.get("beam", 1)), condition_on_previous_text=False,
+                                  temperature=temp, **kw)
     out, total = [], max(float(info.duration or 0), 0.01)
     for s in segs:
-        seg = {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip()}
+        seg = {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip(), "logprob": round(float(s.avg_logprob), 3)}
         out.append(seg)
         if not retry:
-            emit({"stage": "transcribe", "progress": round(min(1.0, s.end / total), 3), "segment": seg, "language": info.language})
-    return {"text": " ".join(x["text"] for x in out if x["text"]), "segments": out, "language": info.language,
-            "language_probability": round(float(info.language_probability or 0), 3), "duration": round(float(info.duration or 0), 2)}
+            emit({"stage": "transcribe", "progress": round(min(1.0, s.end / total), 3), "segment": seg, "language": lang or info.language})
+    return {"text": " ".join(x["text"] for x in out if x["text"]), "segments": out, "language": lang or info.language,
+            "language_probability": round(float(info.language_probability or 0), 3) if not lang else 1.0, "duration": round(float(info.duration or 0), 2)}
 
 
-def _run(model, req: dict, emit) -> dict:
-    r = _decode(model, req, emit, retry=False)
-    if _bad(r["text"], req.get("language") if req.get("language") not in (None, "", "auto") else r["language"]):
-        emit({"stage": "retry", "progress": 0.0})
-        r = _decode(model, req, lambda _m: None, retry=True)
-    return r
+def _conf(res: dict) -> float:
+    """Average log-probability of what a model heard, weighted by segment length (closer to 0 is more confident)."""
+    segs = [s for s in res["segments"] if s["text"]]
+    if not segs:
+        return -9.0
+    w = [max(0.1, s["end"] - s["start"]) for s in segs]
+    return sum(s["logprob"] * x for s, x in zip(segs, w)) / sum(w)
+
+
+class Engine:
+    def __init__(self, emit):
+        self.emit = emit
+        self.models: dict = {}
+        self.order: list[str] = []
+        self.nllb = None
+
+    def get(self, name: str):
+        from faster_whisper import WhisperModel
+        if name not in self.models:
+            if self.nllb is not None:                    # the translator is big; give its memory back before loading speech models
+                self.nllb = None
+                import gc; gc.collect()
+            path = stt_models.stt_path(name, self.emit)
+            self.emit({"stage": "load", "model": name})
+            self.models[name] = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=THREADS)
+            self.order.append(name)
+            while len(self.order) > 3:                    # keep memory in check: drop the least recently used model (never the one just loaded)
+                old = self.order.pop(0)
+                self.models.pop(old, None)
+        else:
+            self.order.remove(name); self.order.append(name)
+        return self.models[name]
+
+    def transcribe(self, req: dict) -> dict:
+        lang = req.get("language")
+        lang = None if lang in (None, "", "auto") else lang
+        name = req.get("model") or DEFAULT_MODEL
+        if name in stt_models.SPECIALIST or name == "hi-fast":
+            lang = name[:2]
+        model = self.get(name)
+        audio = req["path"]
+        r = _decode(model, audio, req, self.emit, False, lang)
+        if _bad(r["text"], lang or r["language"]):
+            self.emit({"stage": "retry", "progress": 0.0})
+            r = _decode(model, audio, req, lambda _m: None, True, lang)
+        return r
+
+    def detect(self, path: str) -> dict:
+        """Which language is spoken, among English, Hindi, Gujarati and Marathi (what this app supports).
+        Whisper's own detection mixes up Gujarati, Hindi and Marathi (they sound alike and share words), and Gujarati mixed with English is worse still.
+        So: take Whisper's probabilities restricted to those four; when they are not decisive, let each plausible specialist model transcribe the start
+        of the recording and trust the one that hears it with the most confidence."""
+        from faster_whisper.audio import decode_audio
+        audio = decode_audio(path, sampling_rate=16000)
+        det = self.get("small")
+        _l, _p, allp = det.detect_language(audio, language_detection_segments=3, language_detection_threshold=1.1)
+        d = dict(allp)
+        probs = {k: float(d.get(k, 0.0)) for k in SUPPORTED}
+        z = sum(probs.values()) or 1.0
+        probs = {k: v / z for k, v in probs.items()}
+        top = max(probs, key=probs.get)
+        scores: dict = {}
+        if probs[top] >= 0.93 or (top == "en" and probs["en"] >= 0.7):
+            return {"language": top, "probs": probs, "scores": scores, "confident": True}
+        from app import langid
+        clip = audio[: 16000 * 15]
+        text = {}
+        for key, name, lang in (("gu", "gu", "gu"), ("hi", "hi-fast", "hi")):      # what the Gujarati and the Hindi model write for the start of the recording
+            text[key] = _decode(self.get(name), clip, {"beam": 1}, lambda _m: None, False, lang)["text"]
+        best, scores = langid.decide(probs, text["gu"], text["hi"])
+        return {"language": best, "probs": probs, "scores": scores, "confident": scores.get("margin", 0) >= 0.35, "runner_up": scores.get("runner_up")}
+
+    def translate(self, texts: list[str], lang: str) -> list[str]:
+        import ctranslate2
+        import sentencepiece as spm
+        if self.nllb is None:
+            self.models.clear(); self.order.clear()          # transcription is done: free the speech models first so the translator fits in memory (they reload in seconds)
+            import gc; gc.collect()
+            model, sp = stt_models.nllb_paths(self.emit)
+            self.emit({"stage": "load", "model": "translation"})
+            self.nllb = (ctranslate2.Translator(model, device="cpu", compute_type="int8", inter_threads=1, intra_threads=THREADS), spm.SentencePieceProcessor(model_file=sp))
+        tr, sp = self.nllb
+        src_code = stt_models.NLLB_CODES.get(lang)
+        if not src_code or not texts:
+            return list(texts)
+        from app import langid, loanwords
+        known = langid.GU | langid.HI | langid.MR
+        prepared = [loanwords.restore(t, known)[0] if lang in ("gu", "hi", "mr") else t for t in texts]     # English words spelled in native letters go back to English first
+        idx = [i for i, t in enumerate(texts) if t.strip()]
+        batch = [[src_code] + sp.encode(prepared[i], out_type=str) + ["</s>"] for i in idx]
+        out = tr.translate_batch(batch, target_prefix=[["eng_Latn"]] * len(batch), beam_size=4, max_decoding_length=256, repetition_penalty=1.1, no_repeat_ngram_size=4)
+        res = list(texts)
+        for i, o in zip(idx, out):
+            res[i] = sp.decode(o.hypotheses[0][1:]).strip()
+        return res
 
 
 def main(path: str) -> None:
-    from faster_whisper import WhisperModel
-    model = WhisperModel(DEFAULT_MODEL, device="cpu", compute_type="int8", cpu_threads=THREADS)
-    r = _run(model, {"path": path}, lambda _m: None)
+    eng = Engine(lambda _m: None)
+    r = eng.transcribe({"path": path})
     sys.stdout.write("\n" + json.dumps({"text": r["text"]}) + "\n")
 
 
 def serve() -> None:
-    from faster_whisper import WhisperModel
-    models: dict = {}
-
     def emit(o: dict):
         sys.stdout.write(json.dumps(o, ensure_ascii=True) + "\n"); sys.stdout.flush()
 
-    def get(name: str):
-        if name not in models:
-            path = local_model(name, emit)
-            emit({"stage": "load", "model": name})
-            models[name] = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=THREADS)
-        return models[name]
-
-    get(DEFAULT_MODEL)
+    eng = Engine(emit)
+    eng.get(DEFAULT_MODEL)
     emit({"ready": True})
     for line in sys.stdin:
         line = line.strip()
@@ -121,8 +173,17 @@ def serve() -> None:
         try:
             req = json.loads(line) if line.startswith("{") else {"path": line}
             if req.get("preload"):
-                get(req["preload"]); emit({"preloaded": req["preload"]}); continue
-            emit(_run(get(req.get("model") or DEFAULT_MODEL), req, emit))
+                if req["preload"] == "translation":
+                    eng.translate(["x"], "hi")
+                else:
+                    eng.get(req["preload"])
+                emit({"preloaded": req["preload"]})
+            elif req.get("detect"):
+                emit(eng.detect(req["detect"]))
+            elif "translate" in req:
+                emit({"translations": eng.translate(req["translate"], req.get("lang", "hi"))})
+            else:
+                emit(eng.transcribe(req))
         except Exception as e:  # keep serving after a bad recording
             emit({"error": str(e)[:300]})
 

@@ -100,6 +100,25 @@ class SttWorker:
                         raise RuntimeError(f"Transcription failed: {e}") from e
         return {}
 
+    def call(self, req: dict, timeout: float = 1800, on_event: Callable[[dict], None] | None = None) -> dict:
+        """Any request the worker understands (detect, translate...). Returns its final answer."""
+        with self.lock:
+            for attempt in (0, 1):
+                try:
+                    self._ensure_ready(timeout)
+                    self.proc.stdin.write(json.dumps(req, ensure_ascii=True) + "\n"); self.proc.stdin.flush()  # type: ignore[union-attr]
+                    msg = self._wait(timeout, on_event)
+                    if "error" in msg:
+                        raise RuntimeError(msg["error"])
+                    return msg
+                except (queue.Empty, OSError, RuntimeError) as e:
+                    if self.proc is not None:
+                        try: self.proc.kill()
+                        except OSError: pass
+                    if attempt:
+                        raise RuntimeError(f"Speech engine failed: {e}") from e
+        return {}
+
     def preload(self, model: str, on_event: Callable[[dict], None] | None = None, timeout: float = 1800) -> None:
         """Download (if needed) and load a model now, so the first real request does not wait for it."""
         with self.lock:
@@ -125,7 +144,7 @@ def warm_up() -> None:
 
 def transcribe(path: str, timeout: float = 120, language: str | None = None) -> str:
     """Text only, for live dictation. `language` (e.g. "hi", "gu", "en") skips detection and picks the multilingual model for non-English."""
-    model = None if language in (None, "", "auto", "en") else os.getenv("WHISPER_MODEL_MULTI", "small")
+    model = {"gu": "gu", "hi": "hi-fast", "mr": "mr"}.get(language or "") or (None if language in (None, "", "auto", "en") else os.getenv("WHISPER_MODEL_MULTI", "small"))
     return live.run(path, language=language, model=model, timeout=timeout).get("text", "")
 
 
@@ -134,6 +153,16 @@ def analyze(path: str, **kw) -> dict:
     kw.setdefault("model", os.getenv("WHISPER_MODEL_MULTI", "small"))
     kw.setdefault("timeout", 1800)
     return batch.run(path, **kw)
+
+
+def detect(path: str, on_event=None) -> dict:
+    """Language spoken among English, Hindi, Gujarati and Marathi: {"language", "probs", "scores"}."""
+    return batch.call({"detect": path}, on_event=on_event)
+
+
+def translate(texts: list[str], lang: str, on_event=None) -> list[str]:
+    """Offline translation to English (NLLB). Same output every time, no key and no rate limit."""
+    return batch.call({"translate": texts, "lang": lang}, on_event=on_event).get("translations", texts)
 
 
 def preload(model: str) -> None:
