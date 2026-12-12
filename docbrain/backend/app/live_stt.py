@@ -161,7 +161,13 @@ def transcribe(path: str, timeout: float = 120, language: str | None = None, fin
 def transcribe_auto(path: str, timeout: float = 120, final: bool = False) -> tuple[str, str]:
     """Language not chosen: listen with the general model to find the language, and when it is Gujarati, Hindi or Marathi decode again with the model made for it. -> (text, language)"""
     r = live.run(path, model="small", timeout=timeout, vad=True)
-    lang = {"ur": "hi", "ne": "hi", "sa": "hi", "pa": "hi"}.get(r.get("language") or "en", r.get("language") or "en")
+    lang = r.get("language") or "en"
+    if lang in ("gu", "hi", "mr", "ur", "ne", "sa", "pa", "bn"):
+        # the general model mixes these languages up (it called Gujarati Hindi), so settle it with the detector made for them
+        try:
+            lang = live.call({"detect": path}, timeout=timeout).get("language") or "hi"
+        except Exception:
+            lang = "hi" if lang != "gu" else "gu"
     if lang in ("gu", "hi", "mr"):
         return transcribe(path, timeout, lang, final), lang
     return r.get("text", ""), lang

@@ -38,10 +38,10 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     const x = s.current
     if (!chunks.length) return
     try {
-      const lang = langRef.current === 'auto' && final ? 'auto' : (x.lang || langRef.current)      // in auto mode every finished sentence is checked again, so you can switch language mid-way
+      const lang = x.lang || langRef.current
       const { text, language } = await transcribe(new Blob(chunks, { type: mime }), lang, final)
       if (x.muted || !text) return
-      if (langRef.current === 'auto' && language && !x.lang) { x.langVotes[language] = (x.langVotes[language] || 0) + 1; if (x.langVotes[language] >= 2 || final) x.lang = language }   // the language is found from the first sentences, then kept
+      if (langRef.current === 'auto' && language && !x.lang) { x.langVotes[language] = (x.langVotes[language] || 0) + 1; if (x.langVotes[language] >= 2) x.lang = language }   // the language is found from the first sentences, then kept
       if (final) { x.committed = (x.committed + ' ' + text.trim()).trim(); x.interim = ''; x.finalSeq = Math.max(x.finalSeq, seq) }
       else if (seq > x.finalSeq) x.interim = text.trim()
       cb.current((x.committed + ' ' + x.interim).replace(/\s+/g, ' ').trim())

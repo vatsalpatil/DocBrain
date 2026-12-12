@@ -1215,7 +1215,7 @@ def test_live_dictation_finds_the_language_then_uses_the_model_made_for_it(monke
     def fake_run(path, *, language=None, model=None, timeout=120, vad=False, **kw):
         calls.append((language, model))
         return {"text": "નમસ્તે", "language": "gu"}
-    monkeypatch.setattr(live_stt.live, "run", fake_run)
+    monkeypatch.setattr(live_stt.live, "run", fake_run); monkeypatch.setattr(live_stt.live, "call", lambda req, timeout=120, on_event=None: {"language": "gu"})
     text, lang = live_stt.transcribe_auto("x.webm", final=True)
     assert lang == "gu" and calls[0] == (None, "small") and calls[1][1] in ("gu", "gu-medium")
     assert live_stt._live_model("gu", False) == "gu" and live_stt._live_model("hi", False) == "hi-fast" and live_stt._live_model("hi", True) == "hi"
