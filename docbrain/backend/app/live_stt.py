@@ -143,7 +143,9 @@ def warm_up() -> None:
 
 
 def _live_model(language: str | None, final: bool) -> str | None:
-    from . import stt_models
+    from . import stt_models, voice
+    if final and language in ("gu", "mr") and voice.available_mb() > voice.MODEL_MB["large-v3"] * 1.2:
+        return "large-v3"                  # the most accurate model, whenever the other apps leave room for it: it understood real Gujarati and Marathi far better than the small ones
     if language == "gu":
         return "gu-medium" if final and stt_models.has_local("gu-medium") else "gu"       # the tuned medium model for the finished sentence, the quick one while speaking
     if language == "mr":
