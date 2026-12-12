@@ -975,8 +975,8 @@ def test_tone_features_and_emotion_labels():
     a_loud, _ = voice.tone_scores({**loud, "rate": 3.4}, [loud])
     a_quiet, _ = voice.tone_scores({**quiet, "rate": 1.2}, [quiet])
     assert a_loud > 0.25 and a_quiet < -0.28
-    assert voice.emotion_of(0.6, 0.4)[0] == "Excited" and voice.emotion_of(0.6, -0.5)[0] == "Tense"
-    assert voice.emotion_of(-0.5, -0.4)[0] == "Sad" and voice.emotion_of(-0.5, 0.2)[0] == "Calm" and voice.emotion_of(0.0, 0.0)[0] == "Neutral"
+    assert voice.emotion_of(0.6, 0.4)[0] == "Excited" and voice.emotion_of(0.6, -0.5)[0] == "Angry" and voice.emotion_of(0.35, -0.3)[0] == "Tense"
+    assert voice.emotion_of(-0.5, -0.4)[0] == "Sad" and voice.emotion_of(-0.33, -0.2)[0] == "Calm" and voice.emotion_of(-0.5, 0.2)[0] == "Calm" and voice.emotion_of(0.0, 0.0)[0] == "Neutral"
     assert voice.lexicon_sentiment("this is great and I am very happy") > 0.2 > -0.2 > voice.lexicon_sentiment("this is bad, I am sorry and upset")
 
 
@@ -1219,3 +1219,12 @@ def test_live_dictation_finds_the_language_then_uses_the_model_made_for_it(monke
     text, lang = live_stt.transcribe_auto("x.webm", final=True)
     assert lang == "gu" and calls[0] == (None, "small") and calls[1][1] in ("gu", "gu-medium", "large-v3")
     assert live_stt._live_model("gu", False) == "gu" and live_stt._live_model("hi", False) == "hi-fast" and live_stt._live_model("hi", True) == "hi"
+
+
+def test_sentiment_reads_the_original_hindi_gujarati_marathi_words_too():
+    from app import sentiment, voice
+    assert sentiment.native_score("जरा दिमाग मत खाइए।") < -0.5           # an idiom the translation turned into "don't worry about it"
+    assert sentiment.native_score("બહુ ખૂબ સરસ, આભાર") > 0.6 and sentiment.native_score("मला खूप राग आला आहे") < -0.5
+    assert sentiment.native_score("मेरी बोली हुई बात समझ में आ रही है") == 0.0
+    scores, who = voice.sentiments(["Don't worry about it."], ["जरा दिमाग मत खाइए।"])
+    assert scores[0] < -0.3

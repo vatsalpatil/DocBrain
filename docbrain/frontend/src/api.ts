@@ -168,6 +168,8 @@ export type VoiceReport = {
   overall: { emotion: string; emoji: string; confidence: number; arousal: number; valence: number; sentiment: string; energy_trend: string }
   stats: { speech_seconds: number; pause_seconds: number; words_per_minute: number; pitch_hz: number | null; pitch_variation_semitones: number; loudness_db: number; segments: number }
   distribution: { emotion: string; emoji: string; share: number }[]
+  arc?: { emotion: string; emoji: string; start: number; end: number }[]
+  timeline?: { start: number; end: number; arousal: number; valence: number; emotion: string }[]
   mismatches: { index: number; time: string; words: string; tone: string; text: string }[]
   summary: string; key_points: string[]; action_items: string[]; topics: string[]; segments: VoiceSegment[]; note: string; markdown: string
 }

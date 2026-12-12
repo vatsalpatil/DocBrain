@@ -4,7 +4,7 @@ import { downloadExport, type VoiceReport as Report } from '@/api'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-export const EMOTION_COLOR: Record<string, string> = { Excited: '#f59e0b', Positive: '#34d399', Calm: '#38bdf8', Neutral: '#94a3b8', Negative: '#fb923c', Sad: '#818cf8', Tense: '#f87171' }
+export const EMOTION_COLOR: Record<string, string> = { Angry: '#ef4444', Excited: '#f59e0b', Positive: '#34d399', Calm: '#38bdf8', Neutral: '#94a3b8', Negative: '#fb923c', Sad: '#818cf8', Tense: '#f87171' }
 const mmss = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`
 const color = (e: string) => EMOTION_COLOR[e] ?? '#94a3b8'
 
@@ -16,15 +16,16 @@ function Chip({ children, tone }: { children: React.ReactNode; tone?: string }) 
 function Timeline({ r, now, onSeek }: { r: Report; now: number; onSeek: (t: number) => void }) {
   const W = 800, H = 190, P = 14, dur = Math.max(r.duration, r.segments.at(-1)?.end ?? 1, 1)
   const x = (t: number) => P + (t / dur) * (W - 2 * P), y = (v: number) => P + ((1 - (v + 1) / 2) * (H - 2 * P))
-  const line = (key: 'arousal' | 'valence') => r.segments.map((s, i) => `${i ? 'L' : 'M'}${x((s.start + s.end) / 2).toFixed(1)} ${y(s[key]).toFixed(1)}`).join(' ')
+  const pts = r.timeline?.length ? r.timeline : r.segments      // short windows when the report has them: the energy line then follows the voice, not just the sentences
+  const line = (key: 'arousal' | 'valence') => pts.map((s, i) => `${i ? 'L' : 'M'}${x((s.start + s.end) / 2).toFixed(1)} ${y(s[key]).toFixed(1)}`).join(' ')
   return (
     <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Emotion over time" className="h-auto w-full cursor-pointer rounded-xl border border-border bg-background/40"
       onClick={(e) => { const b = e.currentTarget.getBoundingClientRect(); onSeek(Math.max(0, Math.min(dur, ((e.clientX - b.left) / b.width * W - P) / (W - 2 * P) * dur))) }}>
-      {r.segments.map((s, i) => <rect key={i} x={x(s.start)} y={P} width={Math.max(2, x(s.end) - x(s.start))} height={H - 2 * P} fill={color(s.emotion)} fillOpacity={0.16 + 0.2 * s.confidence}><title>{`${mmss(s.start)} ${s.emotion} (${Math.round(s.confidence * 100)}%)`}</title></rect>)}
+      {(r.timeline?.length ? r.timeline : r.segments).map((s, i) => <rect key={i} x={x(s.start)} y={P} width={Math.max(2, x(s.end) - x(s.start))} height={H - 2 * P} fill={color(s.emotion)} fillOpacity={0.3}><title>{`${mmss(s.start)} ${s.emotion}`}</title></rect>)}
       <line x1={P} x2={W - P} y1={y(0)} y2={y(0)} stroke="currentColor" strokeOpacity={0.25} strokeDasharray="3 4" />
       <path d={line('arousal')} fill="none" stroke="#8b7bff" strokeWidth={2.6} strokeLinejoin="round" />
       <path d={line('valence')} fill="none" stroke="#22d3ee" strokeWidth={2.2} strokeDasharray="6 5" strokeLinejoin="round" />
-      {r.segments.map((s, i) => <circle key={i} cx={x((s.start + s.end) / 2)} cy={y(s.arousal)} r={3.2} fill="#8b7bff" />)}
+      {pts.map((s, i) => <circle key={i} cx={x((s.start + s.end) / 2)} cy={y(s.arousal)} r={3} fill="#8b7bff" />)}
       <line x1={x(now)} x2={x(now)} y1={P - 4} y2={H - P + 4} stroke="#fff" strokeWidth={2} strokeOpacity={0.9} />
       <text x={P + 2} y={P + 10} fontSize="10" fill="currentColor" fillOpacity={0.6}>more energy</text>
       <text x={P + 2} y={H - P - 4} fontSize="10" fill="currentColor" fillOpacity={0.6}>less energy</text>
@@ -89,6 +90,12 @@ export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report;
         {audioUrl && <audio ref={audio} src={audioUrl} controls onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} className="w-full" />}
         <Timeline r={r} now={now} onSeek={seek} />
         <div className="flex h-3 w-full overflow-hidden rounded-full" role="img" aria-label="Share of each emotion">{r.distribution.map((d) => <span key={d.emotion} style={{ width: `${d.share * 100}%`, background: color(d.emotion) }} title={`${d.emotion} ${Math.round(d.share * 100)}%`} />)}</div>
+        {r.arc && r.arc.length > 1 && (
+          <p className="flex flex-wrap items-center gap-1.5 text-sm" aria-label="How the feeling changed">
+            <span className="text-muted-foreground">How it changed:</span>
+            {r.arc.map((a, i) => <span key={i} className="inline-flex items-center gap-1.5">{i > 0 && <span className="text-muted-foreground">→</span>}<Chip tone={color(a.emotion)}>{a.emoji} {a.emotion} <span className="font-mono opacity-70">{mmss(a.start)}</span></Chip></span>)}
+          </p>
+        )}
         <div className="flex flex-wrap gap-1.5">{r.distribution.map((d) => <Chip key={d.emotion} tone={color(d.emotion)}>{d.emoji} {d.emotion} {Math.round(d.share * 100)}%</Chip>)}</div>
         {!!r.mismatches.length && (
           <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">

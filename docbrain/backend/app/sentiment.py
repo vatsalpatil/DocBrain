@@ -72,3 +72,30 @@ def score(text: str) -> float:
         return 0.0
     # a short sentence with one strong word should still score strongly: average over the words that carried sentiment, softened by length
     return float(max(-1.0, min(1.0, total / math.sqrt(used) * 0.9)))
+
+
+# ---- the words in the speaker's own language ----
+# The English translation can lose what was meant ("do not eat my brain" is an idiom for "stop annoying me", and became "do not worry about it"), so the original
+# Hindi, Gujarati and Marathi is read too. Phrases and words that show a clear feeling; matched inside the text, so endings and spelling variants still hit.
+NATIVE = {
+    # angry, annoyed, complaining
+    "दिमाग मत खा": -0.8, "दिमाग खराब": -0.8, "गुस्सा": -0.8, "गुस्से": -0.8, "नाराज": -0.7, "परेशान": -0.6, "तंग": -0.6, "बकवास": -0.8, "बेकार": -0.6, "चुप": -0.5, "पागल": -0.6,
+    "चिल्ला": -0.7, "झूठ": -0.7, "धोखा": -0.9, "खराब": -0.6, "शर्म": -0.5, "हद हो गई": -0.8, "बर्दाश्त": -0.5, "निराश": -0.7, "दुखी": -0.7, "उदास": -0.6, "डर": -0.5, "समस्या": -0.4, "दिक्कत": -0.3,
+    "ગુસ્સો": -0.8, "ગુસ્સે": -0.8, "નારાજ": -0.7, "હેરાન": -0.7, "કંટાળ": -0.6, "બકવાસ": -0.8, "ખરાબ": -0.6, "જૂઠ": -0.7, "છેતર": -0.9, "નિરાશ": -0.7, "દુઃખી": -0.7, "ઉદાસ": -0.6, "સમસ્યા": -0.4, "તકલીફ": -0.4, "બૂમ": -0.5,
+    "राग": -0.7, "चिडच": -0.7, "त्रास": -0.7, "वाईट": -0.6, "फसवणूक": -0.9, "खोटे": -0.6, "निराश": -0.7, "दुःखी": -0.7, "अडचण": -0.4, "ओरड": -0.6,
+    # happy, grateful, positive
+    "धन्यवाद": 0.8, "शुक्रिया": 0.8, "बहुत अच्छा": 0.8, "अच्छा": 0.4, "बढ़िया": 0.7, "खुश": 0.7, "मज़ा": 0.6, "मजा": 0.6, "शानदार": 0.8, "बधाई": 0.8, "प्यार": 0.6, "आराम": 0.3, "संतुष्ट": 0.7,
+    "આભાર": 0.8, "ધન્યવાદ": 0.8, "ખૂબ સરસ": 0.8, "સરસ": 0.6, "સારું": 0.4, "સારો": 0.4, "ખુશ": 0.7, "મજા": 0.6, "અભિનંદન": 0.8, "પ્રેમ": 0.6, "સંતોષ": 0.7,
+    "आभार": 0.8, "छान": 0.6, "आनंद": 0.7, "अभिनंदन": 0.8, "समाधान": 0.5, "मस्त": 0.6,
+}
+_NATIVE_NEG = ("नहीं", "ना ", "मत ", "નથી", "ન ", "નહીં", "नाही", "नको")
+
+
+def native_score(text: str) -> float:
+    """Feeling in the original-language words: the strongest clear cue, nudged by how many there are. 0 when nothing is recognised."""
+    hits = [w for k, w in NATIVE.items() if k in text]
+    if not hits:
+        return 0.0
+    top = max(hits, key=abs)
+    extra = 0.1 * (len(hits) - 1) * (1 if top > 0 else -1)
+    return max(-1.0, min(1.0, top + extra))

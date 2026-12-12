@@ -27,7 +27,7 @@ from . import ai, live_stt, settings
 SR = 16000
 LANG_NAMES = {"en": "English", "hi": "Hindi", "gu": "Gujarati", "mr": "Marathi", "bn": "Bengali", "ta": "Tamil", "te": "Telugu", "kn": "Kannada", "ml": "Malayalam",
               "pa": "Punjabi", "ur": "Urdu", "ne": "Nepali", "sa": "Sanskrit", "es": "Spanish", "fr": "French", "de": "German", "ar": "Arabic", "zh": "Chinese", "ja": "Japanese"}
-EMOTIONS = {"Excited": "😄", "Positive": "🙂", "Calm": "😌", "Neutral": "😐", "Negative": "🙁", "Sad": "😔", "Tense": "😠"}
+EMOTIONS = {"Angry": "😡", "Excited": "😄", "Positive": "🙂", "Calm": "😌", "Neutral": "😐", "Negative": "🙁", "Sad": "😔", "Tense": "😠"}
 
 
 # ---------------- scripts ----------------
@@ -149,11 +149,12 @@ def tone_scores(f: dict, allf: list[dict]) -> tuple[float, float]:
 
 
 def emotion_of(arousal: float, valence: float) -> tuple[str, float]:
-    """Label and confidence from arousal (energy) and valence (pleasantness)."""
+    """Label and confidence from arousal (energy) and valence (pleasantness).
+    Loud, fast and unpleasant = Angry (Tense when milder); loud and pleasant = Excited; quiet and unpleasant = Sad; quiet otherwise = Calm."""
     if arousal > 0.3:
-        label = "Excited" if valence > 0.12 else "Tense" if valence < -0.12 else "Excited"
+        label = "Excited" if valence > 0.12 else ("Angry" if arousal > 0.45 and valence < -0.2 else "Tense") if valence < -0.12 else "Excited"
     elif arousal < -0.28:
-        label = "Sad" if valence < -0.1 else "Calm"
+        label = "Sad" if valence < -0.28 else "Calm"       # a low voice is calm unless the words are clearly sad
     else:
         label = "Positive" if valence > 0.3 else "Negative" if valence < -0.3 else "Neutral"
     return label, round(float(min(0.9, 0.45 + 0.45 * math.hypot(arousal, valence) / 1.2)), 2)      # never claims more than 90 percent: tone from audio is an estimate
@@ -180,14 +181,16 @@ def _json_from(text: str):
         return None
 
 
-def sentiment_chunk(en_texts: list[str]) -> list[float] | None:
+def sentiment_chunk(en_texts: list[str], native: list[str] | None = None) -> list[float] | None:
     """Sentiment of the MEANING of each English sentence, -1 (very negative) to 1 (very positive), from the AI model. None when it gives nothing usable.
     It only scores sentences: it never rewrites or translates anything."""
     if not settings.api_key() or not en_texts:
         return None
     sys_p = ("You score the sentiment of sentences from a spoken recording. For each numbered sentence give a score from -1 (very negative: anger, complaint, sadness, problem) "
              "to 1 (very positive: thanks, praise, happiness, good news); 0 is neutral or a plain question or fact. Reply with JSON only: {\"scores\":[0.0, ...]} with exactly one number per sentence, in order.")
-    txt = ai.complete(sys_p, "\n".join(f"{i + 1}. {t}" for i, t in enumerate(en_texts)), max_tokens=600, timeout=40, models=3)
+    sys_p += " Each sentence may come with its original wording in brackets: trust the original wording when the English translation looks off (idioms and slang get lost in translation)."
+    lines = [f"{i + 1}. {t}" + (f"  [original: {native[i]}]" if native and native[i] and native[i] != t else "") for i, t in enumerate(en_texts)]
+    txt = ai.complete(sys_p, "\n".join(lines), max_tokens=600, timeout=40, models=3)
     data = _json_from(txt) if txt else None
     sc = data.get("scores") if isinstance(data, dict) else None
     if isinstance(sc, list) and len(sc) == len(en_texts) and all(isinstance(x, (int, float)) for x in sc):
@@ -195,12 +198,17 @@ def sentiment_chunk(en_texts: list[str]) -> list[float] | None:
     return None
 
 
-def sentiments(en_texts: list[str]) -> tuple[list[float], str]:
-    """(scores, who made them): the AI model when it answers, else a word-list score on the English translation."""
-    lex = [lexicon_sentiment(t) for t in en_texts]
+def sentiments(en_texts: list[str], native: list[str] | None = None) -> tuple[list[float], str]:
+    """(scores, who made them): the AI model when it answers, else a word-list score on the English translation and on the original words."""
+    from . import sentiment as _sent
+    lex = []
+    for i, t in enumerate(en_texts):
+        a = lexicon_sentiment(t)
+        b = _sent.native_score(native[i]) if native else 0.0
+        lex.append(b if abs(b) > abs(a) and b != 0 else (a + b) / 2 if b != 0 else a)       # the original words win when they show a clearer feeling than the translation
     out: list[float] = []
     for i in range(0, len(en_texts), 25):
-        got = sentiment_chunk(en_texts[i:i + 25])
+        got = sentiment_chunk(en_texts[i:i + 25], native[i:i + 25] if native else None)
         if got is None:
             return [round(x, 2) for x in lex], "words"
         out += got
@@ -414,18 +422,50 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     for s in segs:
         s.setdefault("en", s["text"] if not non_en else "")
     prog(0.8, "Reading the sentiment of the words")
-    scores, who = sentiments([s["en"] or s["text"] for s in segs])
+    scores, who = sentiments([s["en"] or s["text"] for s in segs], [s["text"] for s in segs] if non_en else None)
     for s, sc in zip(segs, scores):
         s["text_sentiment"] = sc
 
     prog(0.88, "Working out the emotion of each sentence")
-    for s, f in zip(segs, feats):
-        ar, va = tone_scores(f, feats)
-        ts = s["text_sentiment"]
-        val = float(np.clip(0.55 * ts + 0.45 * va, -1, 1)) if abs(ts) > 0.02 else float(np.clip(0.75 * va, -1, 1))
-        label, conf = emotion_of(ar, val)
-        s.update(features=f, arousal=round(ar, 2), valence_tone=round(va, 2), valence=round(val, 2), emotion=label, confidence=conf, emoji=EMOTIONS[label])
+    # The voice is measured in short windows (about 1.5 s) as well as per sentence: one long sentence can start neutral, turn angry and end calm.
+    # Each window is compared with the speaker's own other windows, which also gives enough samples for a fair comparison in a short recording.
+    wins: list[dict] = []
+    for si, s in enumerate(segs):
         s["start"], s["end"] = float(s["start"]), float(s["end"])
+        dur = max(0.1, s["end"] - s["start"])
+        k = max(1, round(dur / 1.5)); step = dur / k
+        for j in range(k):
+            t0 = s["start"] + j * step
+            a_, b_ = int(t0 * SR), max(int((t0 + step) * SR), int(t0 * SR) + 1)
+            wins.append({"start": t0, "end": t0 + step, "seg": si, "f": segment_features(samples[a_:b_], max(1, round(n_words[si] * step / dur)))})
+    pool = [w["f"] for w in wins]
+    for w in wins:
+        w["arousal"], w["tone_valence"] = tone_scores(w["f"], pool)
+    for si, s in enumerate(segs):
+        ws = [w for w in wins if w["seg"] == si]
+        ts = s["text_sentiment"]
+        blend = lambda va: float(np.clip(0.55 * ts + 0.45 * va, -1, 1)) if abs(ts) > 0.02 else float(np.clip(0.75 * va, -1, 1))
+        for w in ws:
+            w["valence"] = blend(w["tone_valence"]); w["label"] = emotion_of(w["arousal"], w["valence"])[0]
+        ar = float(np.mean([w["arousal"] for w in ws])); va = float(np.mean([w["tone_valence"] for w in ws]))
+        val = blend(va)
+        share: dict[str, float] = {}
+        for w in ws:
+            share[w["label"]] = share.get(w["label"], 0.0) + (w["end"] - w["start"])
+        label = max(share, key=share.get)            # the feeling that lasts longest in this sentence
+        _, conf = emotion_of(ar, val)
+        s.update(features=feats[si], arousal=round(ar, 2), valence_tone=round(va, 2), valence=round(val, 2), emotion=label, confidence=conf, emoji=EMOTIONS[label])
+    # smooth the window labels (a single odd window should not flip the story), then list the changes of feeling in order
+    labs = [w["label"] for w in wins]
+    smooth = [max(set(labs[max(0, i - 1):i + 2]), key=lambda L: (labs[max(0, i - 1):i + 2].count(L), L == labs[i])) for i in range(len(labs))]
+    arc: list[dict] = []
+    for w, L in zip(wins, smooth):
+        w["emotion"] = L
+        if arc and arc[-1]["emotion"] == L:
+            arc[-1]["end"] = round(w["end"], 2)
+        else:
+            arc.append({"emotion": L, "emoji": EMOTIONS[L], "start": round(w["start"], 2), "end": round(w["end"], 2)})
+    timeline = [{"start": round(w["start"], 2), "end": round(w["end"], 2), "arousal": round(w["arousal"], 2), "valence": round(w["valence"], 2), "emotion": w["emotion"]} for w in wins]
 
     # tone versus words: the voice says one thing, the words another
     flags = []
@@ -447,8 +487,8 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     summary = info or extractive_summary(en_all or " ".join(s["text"] for s in segs))
 
     counts: dict[str, float] = {}
-    for s in segs:
-        counts[s["emotion"]] = counts.get(s["emotion"], 0) + max(0.2, s["end"] - s["start"])
+    for w in wins:
+        counts[w["emotion"]] = counts.get(w["emotion"], 0) + (w["end"] - w["start"])
     tot = sum(counts.values()) or 1
     dist = [{"emotion": k, "emoji": EMOTIONS[k], "share": round(v / tot, 3)} for k, v in sorted(counts.items(), key=lambda kv: -kv[1])]
     speech = sum(s["end"] - s["start"] for s in segs)
@@ -463,8 +503,8 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     pos_share = sum(w for w, x in zip(wts, segs) if x["text_sentiment"] > 0.25) / sum(wts)
     neg_share = sum(w for w, x in zip(wts, segs) if x["text_sentiment"] < -0.25) / sum(wts)
     words_sentiment = "mixed" if (pos_share >= 0.25 and neg_share >= 0.25) else "positive" if words_score > 0.15 else "negative" if words_score < -0.15 else "neutral"
-    half = max(1, len(segs) // 2)
-    trend = float(np.mean([s["arousal"] for s in segs[half:]]) - np.mean([s["arousal"] for s in segs[:half]])) if len(segs) >= 2 else 0.0
+    half = max(1, len(wins) // 2)
+    trend = float(np.mean([w["arousal"] for w in wins[half:]]) - np.mean([w["arousal"] for w in wins[:half]])) if len(wins) >= 2 else 0.0
     prog(1.0, "Done")
     rep = {
         "name": name, "language": lang, "language_name": LANG_NAMES.get(lang, lang),
@@ -479,7 +519,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         "stats": {"speech_seconds": round(speech, 1), "pause_seconds": round(max(0.0, total - speech), 1), "words_per_minute": wpm,
                   "pitch_hz": round(float(np.median(f0s))) if f0s else None, "pitch_variation_semitones": round(float(np.mean([f["f0_std_st"] for f in feats if f["f0_std_st"]] or [0])), 1),
                   "loudness_db": round(float(np.mean([f["rms_db"] for f in feats])), 1), "segments": len(segs)},
-        "distribution": dist, "mismatches": flags,
+        "distribution": dist, "mismatches": flags, "arc": arc, "timeline": timeline,
         "summary": summary.get("summary", ""), "key_points": summary.get("key_points", []), "action_items": summary.get("action_items", []), "topics": summary.get("topics", []),
         "segments": [{"start": s["start"], "end": s["end"], "text": s["text"], "en": s["en"], "emotion": s["emotion"], "emoji": s["emoji"], "confidence": s["confidence"],
                       "arousal": s["arousal"], "valence": s["valence"], "valence_tone": s["valence_tone"], "text_sentiment": round(s["text_sentiment"], 2),
@@ -494,7 +534,10 @@ def report_markdown(r: dict) -> str:
     """The report as text, used for the searchable library copy and for exports."""
     L = [f"# Voice report: {r['name']}", "", f"- Language: {r['language_name']}" + (f" (detected, {int((r.get('language_probability') or 0) * 100)}% sure)" if r.get("language_probability") else ""),
          f"- Length: {r['duration']} s, speech {r['stats']['speech_seconds']} s, pauses {r['stats']['pause_seconds']} s, about {r['stats']['words_per_minute']} words per minute",
-         f"- Overall tone: {r['overall']['emotion']} ({r['overall']['energy_trend']} energy), sentiment of the words: {r['overall']['sentiment']}", ""]
+         f"- Overall tone: {r['overall']['emotion']} ({r['overall']['energy_trend']} energy), sentiment of the words: {r['overall']['sentiment']}"]
+    if len(r.get("arc") or []) > 1:
+        L.append("- How the feeling changed: " + " -> ".join(f"{a['emotion']} ({mmss(a['start'])})" for a in r["arc"]))
+    L.append("")
     if r.get("summary"):
         L += ["## Summary", r["summary"], ""]
     for title, key in (("Key points", "key_points"), ("Action items", "action_items")):
