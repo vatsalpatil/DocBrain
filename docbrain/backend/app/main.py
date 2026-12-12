@@ -653,7 +653,7 @@ def transcribe_warmup():
 
 
 @app.post("/api/transcribe")
-def transcribe(file: UploadFile = File(...), language: str | None = None):
+def transcribe(file: UploadFile = File(...), language: str | None = None, final: bool = False, auto: bool = False):
     """Speech-to-text for the chat microphone (not stored). Accepts browser recordings (webm/ogg/mp4/wav).
     `language`: hi, gu, en... skips detection; Hindi and Gujarati text comes back in its own script."""
     ext = os.path.splitext(file.filename or "")[1].lower() or ".webm"
@@ -664,8 +664,12 @@ def transcribe(file: UploadFile = File(...), language: str | None = None):
         t.write(data)
     try:
         lang = language if language and language.isalpha() and len(language) <= 3 else None
-        text = (live_stt.transcribe(t.name, language=lang) if lang else live_stt.transcribe(t.name)).strip()
-        return {"text": voice.fix_script(text, lang) if lang else text}
+        if lang and not auto:
+            text = live_stt.transcribe(t.name, language=lang, final=final).strip()
+            return {"text": voice.fix_script(text, lang), "language": lang}
+        text, found = live_stt.transcribe_auto(t.name, final=final)       # language not chosen: it is found from the audio, and the client keeps it for the next sentences
+        text = text.strip()
+        return {"text": voice.fix_script(text, found), "language": found}
     except Exception as e:
         raise HTTPException(422, f"Could not read the recording: {e}")
     finally:

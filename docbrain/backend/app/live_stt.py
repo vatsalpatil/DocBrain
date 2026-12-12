@@ -142,10 +142,29 @@ def warm_up() -> None:
     live.warm_up()
 
 
-def transcribe(path: str, timeout: float = 120, language: str | None = None) -> str:
-    """Text only, for live dictation. `language` (e.g. "hi", "gu", "en") skips detection and picks the multilingual model for non-English."""
-    model = {"gu": "gu", "hi": "hi-fast", "mr": "mr"}.get(language or "") or (None if language in (None, "", "auto", "en") else os.getenv("WHISPER_MODEL_MULTI", "small"))
-    return live.run(path, language=language, model=model, timeout=timeout, vad=True).get("text", "")
+def _live_model(language: str | None, final: bool) -> str | None:
+    from . import stt_models
+    if language == "gu":
+        return "gu-medium" if final and stt_models.has_local("gu-medium") else "gu"       # the tuned medium model for the finished sentence, the quick one while speaking
+    if language == "mr":
+        return "mr-small" if stt_models.has_local("mr-small") else "mr"
+    if language == "hi":
+        return "hi" if final else "hi-fast"
+    return None if language in (None, "", "auto", "en") else os.getenv("WHISPER_MODEL_MULTI", "small")
+
+
+def transcribe(path: str, timeout: float = 120, language: str | None = None, final: bool = False) -> str:
+    """Text only, for live dictation. `language` (e.g. "hi", "gu", "en") skips detection and picks the model made for it. `final`: the sentence is finished, so use the more accurate model."""
+    return live.run(path, language=language, model=_live_model(language, final), timeout=timeout, vad=True).get("text", "")
+
+
+def transcribe_auto(path: str, timeout: float = 120, final: bool = False) -> tuple[str, str]:
+    """Language not chosen: listen with the general model to find the language, and when it is Gujarati, Hindi or Marathi decode again with the model made for it. -> (text, language)"""
+    r = live.run(path, model="small", timeout=timeout, vad=True)
+    lang = {"ur": "hi", "ne": "hi", "sa": "hi", "pa": "hi"}.get(r.get("language") or "en", r.get("language") or "en")
+    if lang in ("gu", "hi", "mr"):
+        return transcribe(path, timeout, lang, final), lang
+    return r.get("text", ""), lang
 
 
 def analyze(path: str, **kw) -> dict:

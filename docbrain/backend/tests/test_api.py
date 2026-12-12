@@ -194,9 +194,9 @@ def test_export_roundtrip_content(client, tmp_path):
 
 
 def test_transcribe_endpoint_mocked(client, tmp_path, monkeypatch):
-    monkeypatch.setattr(main.live_stt, "transcribe", lambda p: " hello world ")
+    monkeypatch.setattr(main.live_stt, "transcribe_auto", lambda p, final=False: (" hello world ", "en"))
     r = client.post("/api/transcribe", files={"file": ("rec.webm", b"data")})
-    assert r.json() == {"text": "hello world"}
+    assert r.json() == {"text": "hello world", "language": "en"}
     monkeypatch.setattr(main, "MAX_MB", 0)
     assert client.post("/api/transcribe", files={"file": ("rec.webm", b"data")}).status_code == 413
 
@@ -1089,7 +1089,7 @@ def test_voice_job_api_saves_recording_to_library_with_report(client, tmp_path, 
 def test_transcribe_language_param_and_hindi_question_over_english_documents(client, tmp_path, monkeypatch):
     from app import ai, live_stt
     seen = {}
-    monkeypatch.setattr(live_stt, "transcribe", lambda p, timeout=120, language=None: seen.setdefault("lang", language) and "नमस्ते")
+    monkeypatch.setattr(live_stt, "transcribe", lambda p, timeout=120, language=None, final=False: seen.setdefault("lang", language) and "नमस्ते")
     out = client.post("/api/transcribe?language=gu", files={"file": ("rec.webm", b"data")}).json()
     assert seen["lang"] == "gu" and out["text"] == "નમસ્તે"
     # a Hindi question finds the English document through its translation, and the steps say so
@@ -1206,3 +1206,16 @@ def test_tuned_local_models_are_used_when_installed_and_cpu_threads_follow_spare
     assert voice.pick_model("mr", "low") == "mr-small" and voice.pick_model("mr", "high") == "mr-small"     # the tuned Marathi model is best at every level
     assert voice.model_that_fits("gu", "high", free_mb=1800)[0] == "gu-medium"      # a server with little free memory gets the tuned medium model, not the 4 GB one
     assert 1 <= whisper_worker._spare_threads() <= 8
+
+
+def test_live_dictation_finds_the_language_then_uses_the_model_made_for_it(monkeypatch):
+    from app import live_stt
+    calls = []
+
+    def fake_run(path, *, language=None, model=None, timeout=120, vad=False, **kw):
+        calls.append((language, model))
+        return {"text": "નમસ્તે", "language": "gu"}
+    monkeypatch.setattr(live_stt.live, "run", fake_run)
+    text, lang = live_stt.transcribe_auto("x.webm", final=True)
+    assert lang == "gu" and calls[0] == (None, "small") and calls[1][1] in ("gu", "gu-medium")
+    assert live_stt._live_model("gu", False) == "gu" and live_stt._live_model("hi", False) == "hi-fast" and live_stt._live_model("hi", True) == "hi"

@@ -22,7 +22,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const [error, setError] = useState('')
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
   const cb = useRef(onText); cb.current = onText
-  const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; restarts: number; muted: boolean; engine: string | null }>({ chunks: [], timers: [], running: false, inflight: false, restarts: 0, muted: false, engine: null })
+  const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; lang: string; langVotes: Record<string, number>; committed: string; interim: string; finalSeq: number; endSegment?: () => Promise<void>; restarts: number; muted: boolean; engine: string | null }>({ chunks: [], timers: [], running: false, inflight: false, lang: '', langVotes: {}, committed: '', interim: '', finalSeq: 0, restarts: 0, muted: false, engine: null })
 
   const cleanup = useCallback(() => {
     const x = s.current
@@ -33,27 +33,58 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   }, [])
   useEffect(() => () => { s.current.muted = true; try { s.current.rec?.abort?.() } catch { /* already stopped */ } cleanup() }, [cleanup])
 
-  const sendWhisper = useCallback(async (final: boolean) => {
+  /** The local engine: speech is cut into sentences at the pauses. While you speak, the sentence so far is sent every ~1.2 s (so words appear almost at once); when you pause it is sent once more with the accurate model and kept. */
+  const sendSegment = useCallback(async (chunks: Blob[], mime: string, final: boolean, seq: number) => {
     const x = s.current
-    if (!x.chunks.length || (x.inflight && !final)) return
-    x.inflight = true
+    if (!chunks.length) return
     try {
-      const { text } = await transcribe(new Blob(x.chunks, { type: x.mr?.mimeType || 'audio/webm' }), langRef.current)
-      if (!x.muted && (x.running || final) && text) cb.current(text.trim())
+      const lang = langRef.current === 'auto' && final ? 'auto' : (x.lang || langRef.current)      // in auto mode every finished sentence is checked again, so you can switch language mid-way
+      const { text, language } = await transcribe(new Blob(chunks, { type: mime }), lang, final)
+      if (x.muted || !text) return
+      if (langRef.current === 'auto' && language && !x.lang) { x.langVotes[language] = (x.langVotes[language] || 0) + 1; if (x.langVotes[language] >= 2 || final) x.lang = language }   // the language is found from the first sentences, then kept
+      if (final) { x.committed = (x.committed + ' ' + text.trim()).trim(); x.interim = ''; x.finalSeq = Math.max(x.finalSeq, seq) }
+      else if (seq > x.finalSeq) x.interim = text.trim()
+      cb.current((x.committed + ' ' + x.interim).replace(/\s+/g, ' ').trim())
     } catch (e) { if (!x.muted) setError((e as Error).message) }
-    x.inflight = false
   }, [])
 
   const startWhisper = useCallback(() => {
     const x = s.current
     if (!x.stream) return
     x.engine = 'whisper'; setEngine('whisper'); void warmupSTT()
-    const mr = new MediaRecorder(x.stream)
-    x.mr = mr; x.chunks = []
-    mr.ondataavailable = (e) => e.data.size && x.chunks.push(e.data)
-    mr.start(1000)
-    x.timers.push(window.setInterval(() => { void sendWhisper(false) }, 2200))
-  }, [sendWhisper])
+    x.committed = ''; x.interim = ''; x.finalSeq = 0; x.lang = ''; x.langVotes = {}
+    let seq = 0, mr: MediaRecorder | null = null, chunks: Blob[] = [], quiet = 0, speaking = false, segStart = 0, lastSend = 0, sending = false
+    const an = x.ctx ? x.ctx.createAnalyser() : null
+    if (an && x.ctx && x.stream) { an.fftSize = 1024; x.ctx.createMediaStreamSource(x.stream).connect(an) }
+    const buf = new Uint8Array(an?.fftSize || 1)
+    const level = () => { if (!an) return 1; an.getByteTimeDomainData(buf); let m = 0; for (let i = 0; i < buf.length; i++) m = Math.max(m, Math.abs(buf[i] - 128)); return m / 128 }
+    const begin = () => {
+      chunks = []; seq++; speaking = true; segStart = lastSend = Date.now()
+      mr = new MediaRecorder(x.stream!); x.mr = mr
+      mr.ondataavailable = (e) => e.data.size && chunks.push(e.data)
+      mr.start(250)
+    }
+    const end = async () => {
+      const cur = mr, mySeq = seq, mime = cur?.mimeType || 'audio/webm'
+      speaking = false; mr = null
+      if (!cur || cur.state === 'inactive') return
+      await new Promise<void>((res) => { cur.onstop = () => res(); cur.stop() })
+      void sendSegment(chunks.slice(), mime, true, mySeq)
+    }
+    x.endSegment = end
+    x.timers.push(window.setInterval(() => {
+      const lv = level()
+      if (lv > 0.035) { quiet = 0; if (!speaking && x.running) begin() } else quiet++
+      if (speaking && mr) {
+        const now = Date.now()
+        if (quiet >= 7 || now - segStart > 14000) { void end(); return }          // about 0.7 s of silence, or a very long sentence: close it
+        if (!sending && now - lastSend > 1100 && chunks.length > 1) {
+          lastSend = now; sending = true
+          void sendSegment(chunks.slice(), mr.mimeType || 'audio/webm', false, seq).finally(() => { sending = false })
+        }
+      }
+    }, 100))
+  }, [sendSegment])
 
   const startBrowser = useCallback((Ctor: any) => {
     const x = s.current
@@ -100,7 +131,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     x.timers.push(window.setInterval(() => setSeconds((v) => { if (v + 1 >= MAX_SECONDS) stopRef.current(); return v + 1 }), 1000))
     const Ctor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition
     // Gujarati and Hindi: our own speech models do better than the browser's on mixed-language speech (Gujarati with English words), so use them directly
-    const local = langRef.current === 'gu' || langRef.current === 'hi'
+    const local = langRef.current !== 'en'     // everything but English: our own models (the browser's engine is not good with Indian languages and mixed speech)
     if (Ctor && !sessionStorage.getItem(FAILED) && !local) startBrowser(Ctor); else startWhisper()
   }, [startBrowser, startWhisper])
 
@@ -109,14 +140,15 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     if (!x.running) return
     x.running = false
     if (x.engine === 'browser' && x.rec) { setPhase('finishing'); try { x.rec.stop() } catch { cleanup() }; window.setTimeout(cleanup, 1500); return }
-    if (x.mr && x.mr.state !== 'inactive') {
+    if (x.engine === 'whisper') {
       setPhase('finishing')
-      await new Promise<void>((res) => { x.mr!.onstop = () => res(); x.mr!.stop() })
-      // never hang: wait for the last transcription for a few seconds at most (the text so far is already in the box)
-      await Promise.race([sendWhisper(true), new Promise((res) => window.setTimeout(res, 6000))])
+      // close the sentence being spoken and wait (a few seconds at most) for its accurate text; what is already in the box stays
+      await Promise.race([x.endSegment?.() ?? Promise.resolve(), new Promise((res) => window.setTimeout(res, 6000))])
+      await new Promise((res) => window.setTimeout(res, 300))
+      const t0 = Date.now(); while (Date.now() - t0 < 6000 && x.interim) await new Promise((res) => window.setTimeout(res, 150))
     }
     cleanup()
-  }, [cleanup, sendWhisper])
+  }, [cleanup])
   const stopRef = useRef(stop); stopRef.current = stop
 
   /** Stop without delivering any more text (used when the message is sent mid-dictation). */
