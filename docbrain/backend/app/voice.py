@@ -255,6 +255,43 @@ def mmss(t: float) -> str:
 
 
 LEVELS = ("low", "medium", "high")
+# Rough memory each speech model needs while it runs (MB, int8). The big ones can use the server's whole free memory, and the operating system then kills the app
+# (this really happened on the 16 GB server, which shares its memory with other apps), so a model is only used when it fits.
+MODEL_MB = {"large-v3": 4200, "large-v3-turbo": 2300, "medium": 2000, "hi": 1700, "small": 900, "gu": 900, "hi-fast": 900, "base": 500, "mr": 4200}
+TRANSLATOR_MB = 2200
+
+
+def available_mb() -> float:
+    """Memory this app can still use, in MB: the smaller of the machine's free memory and what is left under the container's limit. Large when it cannot be read (Windows, macOS)."""
+    best = float("inf")
+    try:
+        for ln in open("/proc/meminfo"):
+            if ln.startswith("MemAvailable:"):
+                best = min(best, int(ln.split()[1]) / 1024)
+    except OSError:
+        pass
+    try:
+        lim = open("/sys/fs/cgroup/memory.max").read().strip()
+        if lim != "max":
+            cur = int(open("/sys/fs/cgroup/memory.current").read())
+            best = min(best, (int(lim) - cur) / 1048576)
+    except (OSError, ValueError):
+        pass
+    return best if best != float("inf") else 1e9
+
+
+def model_that_fits(language: str | None, accuracy: str | None, free_mb: float | None = None) -> tuple[str, str, str | None]:
+    """(model, level used, reason it was lowered or None): the best model at the chosen level that fits in memory, else the next lighter level."""
+    free = available_mb() if free_mb is None else free_mb
+    wanted = level_of(accuracy)
+    lv = wanted
+    while True:
+        m = pick_model(language, lv)
+        if MODEL_MB.get(m, 1000) * 1.1 <= free or lv == "low":
+            reason = None if lv == wanted else f"The {wanted} level needs about {MODEL_MB.get(pick_model(language, wanted), 0) / 1000:.1f} GB of free memory and this server has {free / 1000:.1f} GB, so the {lv} level was used."
+            return m, lv, reason
+        lv = {"high": "medium", "medium": "low"}[lv]
+
 # Which speech model each accuracy level uses. Speed depends directly on this choice: a bigger model hears more correctly but takes longer.
 #   low     fastest: small models (about half the length of the audio on a 4-core server)
 #   medium  balanced: the faster large model, or the Hindi medium model
@@ -322,7 +359,8 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         lang_guess = detected["language"]
     else:
         lang_guess = lang_arg
-    model = pick_model(lang_guess, accuracy)
+    model, used_level, lowered = model_that_fits(lang_guess, accuracy)
+    accuracy = used_level
 
     # 2) speech to text with the model made for that language
     prog(0.2, "Transcribing", duration=round(total, 1))
@@ -363,7 +401,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         f_feats = ex.submit(measure)
         engine = None
         if non_en and translate:
-            tr = live_stt.translate([s["text"] for s in segs], lang, on_event=lambda m: on_event(m, 0.62, 0.78, "Translating to English"))
+            tr = live_stt.translate([s["text"] for s in segs], lang, on_event=lambda m: on_event(m, 0.62, 0.78, "Translating to English"), small=available_mb() < TRANSLATOR_MB * 1.1)
             for s, e in zip(segs, tr):
                 s["en"] = e
             engine = "NLLB-200 (offline)"
@@ -429,7 +467,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         "language_chosen_by": "you" if lang_arg else "detection", "language_scores": (detected or {}).get("scores"),
         "language_confident": True if lang_arg else bool((detected or {}).get("confident", True)), "language_runner_up": (detected or {}).get("runner_up"),
         "sentiment_by": who, "unsure_segments": sum(1 for s in segs if s.get("unsure")),
-        "duration": round(total, 1), "model": model, "accuracy_level": level_of(accuracy), "translation_engine": engine if non_en else None, "recording_quality_warning": bool(segs and sum(1 for s in segs if s.get("unsure")) / len(segs) > 0.4), "ai_used": who == "ai" or bool(info),
+        "duration": round(total, 1), "model": model, "accuracy_level": level_of(accuracy), "accuracy_lowered": lowered, "translation_engine": engine if non_en else None, "recording_quality_warning": bool(segs and sum(1 for s in segs if s.get("unsure")) / len(segs) > 0.4), "ai_used": who == "ai" or bool(info),
         "overall": {"emotion": overall, "emoji": EMOTIONS[overall], "confidence": oconf, "arousal": round(mean_ar, 2), "valence": round(mean_val, 2),
                     "sentiment": words_sentiment, "sentiment_score": words_score,
                     "energy_trend": "rising" if trend > 0.2 else "falling" if trend < -0.2 else "steady"},

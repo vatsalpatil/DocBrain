@@ -107,8 +107,11 @@ def _zip_model(url: str, name: str, emit) -> str:
     return dest
 
 
-def nllb_paths(emit=lambda e: None) -> tuple[str, str]:
+NLLB_SMALL = "JustFrederik/nllb-200-distilled-600M-ct2-int8"      # about half the size, a little less accurate; used when memory is short
+
+
+def nllb_paths(emit=lambda e: None, small: bool = False) -> tuple[str, str]:
     """(translator folder, sentencepiece model file)."""
-    model = _snapshot(NLLB[0], emit, "translation model")
+    model = _snapshot(NLLB_SMALL if small else NLLB[0], emit, "translation model")
     sp = os.path.join(_snapshot(NLLB[1], emit, "translation vocabulary", ["sentencepiece.bpe.model"]), "sentencepiece.bpe.model")
     return model, sp

@@ -160,9 +160,9 @@ def detect(path: str, on_event=None) -> dict:
     return batch.call({"detect": path}, on_event=on_event)
 
 
-def translate(texts: list[str], lang: str, on_event=None) -> list[str]:
+def translate(texts: list[str], lang: str, on_event=None, small: bool = False) -> list[str]:
     """Offline translation to English (NLLB). Same output every time, no key and no rate limit."""
-    return batch.call({"translate": texts, "lang": lang}, on_event=on_event).get("translations", texts)
+    return batch.call({"translate": texts, "lang": lang, "small": small}, on_event=on_event).get("translations", texts)
 
 
 def preload(model: str) -> None:

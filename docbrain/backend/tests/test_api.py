@@ -990,7 +990,7 @@ def _fake_speech(monkeypatch, lang="gu", segs=None, detected=None, confident=Tru
     def fake_analyze(path, language=None, model=None, **kw):
         calls["analyze"].append((language, model))
         return {"text": " ".join(s["text"] for s in segs), "segments": [dict(s) for s in segs], "language": language, "duration": 4.0}
-    def fake_translate(texts, lang_, on_event=None):
+    def fake_translate(texts, lang_, on_event=None, small=False):
         calls["translate"].append(lang_)
         return ["Hello, I am fine" if i == 0 else "This is very bad" for i, _ in enumerate(texts)]
     monkeypatch.setattr(live_stt, "detect", fake_detect)
@@ -1177,3 +1177,14 @@ def test_offline_sentiment_is_right_on_a_labelled_set_of_customer_sentences():
     ok = sum(lab(sentiment.score(t)) == y for t, y in SENTIMENT_SET)
     assert ok / len(SENTIMENT_SET) >= 0.9, f"{ok}/{len(SENTIMENT_SET)}"
     assert sentiment.score("Everything is fine, I have no complaints.") > 0.3 > -0.3 > sentiment.score("I placed an order but I haven't received it yet.")
+
+
+def test_a_model_is_only_used_when_it_fits_in_memory_so_the_server_is_not_killed():
+    from app import voice
+    big = voice.model_that_fits("gu", "high", free_mb=9000)
+    assert big[0] == "large-v3" and big[1] == "high" and big[2] is None
+    m, lv, why = voice.model_that_fits("gu", "high", free_mb=2700)        # the real server: about 2.7 GB free
+    assert m == "gu" and lv == "medium" and "2.7 GB" in why
+    assert voice.model_that_fits("hi", "high", free_mb=2700)[0] == "hi"   # Hindi's best model is small enough
+    assert voice.model_that_fits("gu", "high", free_mb=300)[1] == "low"    # never nothing: Low is the last resort
+    assert voice.available_mb() > 0

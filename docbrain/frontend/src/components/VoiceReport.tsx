@@ -67,6 +67,9 @@ export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report;
         {err && <p role="alert" className="mt-2 text-sm text-red-400">{err}</p>}
       </div>
 
+      {r.accuracy_lowered && (
+        <p role="status" className="rounded-xl border border-border bg-card/60 p-3 text-sm text-muted-foreground"><b className="text-foreground">Accuracy was lowered automatically.</b> {r.accuracy_lowered} More free memory on the server allows the higher levels.</p>
+      )}
       {r.language_confident === false && onReanalyse && (
         <div role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
           <p className="font-medium text-amber-300">I am not sure this is {r.language_name}.</p>

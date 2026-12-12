@@ -88,6 +88,7 @@ class Engine:
         self.models: dict = {}
         self.order: list[str] = []
         self.nllb = None
+        self.nllb_small = False
 
     def get(self, name: str):
         from faster_whisper import WhisperModel
@@ -96,6 +97,9 @@ class Engine:
                 self.nllb = None
                 import gc; gc.collect()
             path = stt_models.stt_path(name, self.emit)
+            if name in ("large-v3", "large-v3-turbo", "medium"):      # big models: free everything else first so the process does not run out of memory
+                self.models.clear(); self.order.clear(); self.nllb = None
+                import gc; gc.collect()
             self.emit({"stage": "load", "model": name})
             self.models[name] = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=THREADS)
             self.order.append(name)
@@ -145,13 +149,16 @@ class Engine:
         best, scores = langid.decide(probs, text["gu"], text["hi"])
         return {"language": best, "probs": probs, "scores": scores, "confident": scores.get("margin", 0) >= 0.35, "runner_up": scores.get("runner_up")}
 
-    def translate(self, texts: list[str], lang: str) -> list[str]:
+    def translate(self, texts: list[str], lang: str, small: bool = False) -> list[str]:
         import ctranslate2
         import sentencepiece as spm
+        if self.nllb is not None and self.nllb_small != small:
+            self.nllb = None
         if self.nllb is None:
+            self.nllb_small = small
             self.models.clear(); self.order.clear()          # transcription is done: free the speech models first so the translator fits in memory (they reload in seconds)
             import gc; gc.collect()
-            model, sp = stt_models.nllb_paths(self.emit)
+            model, sp = stt_models.nllb_paths(self.emit, small)
             self.emit({"stage": "load", "model": "translation"})
             self.nllb = (ctranslate2.Translator(model, device="cpu", compute_type="int8", inter_threads=1, intra_threads=THREADS), spm.SentencePieceProcessor(model_file=sp))
         tr, sp = self.nllb
@@ -198,7 +205,7 @@ def serve() -> None:
             elif req.get("detect"):
                 emit(eng.detect(req["detect"]))
             elif "translate" in req:
-                emit({"translations": eng.translate(req["translate"], req.get("lang", "hi"))})
+                emit({"translations": eng.translate(req["translate"], req.get("lang", "hi"), bool(req.get("small")))})
             else:
                 emit(eng.transcribe(req))
         except Exception as e:  # keep serving after a bad recording

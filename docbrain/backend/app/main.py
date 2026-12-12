@@ -622,9 +622,9 @@ def voice_warmup(language: str = Form("auto"), accuracy: str = Form("high")):
     so the first analysis starts at once. Gujarati, Hindi and Marathi each have their own speech model, plus the translation model."""
     acc = voice.level_of(accuracy)
     langs = ["gu", "hi"] if language == "auto" else [language]
-    need = ["small"] + [voice.pick_model(x, acc) for x in langs]
+    need = ["small"] + [voice.model_that_fits(x, acc)[0] for x in langs]       # only models that fit in the free memory
     if language == "en":
-        need = [voice.pick_model("en", acc)]
+        need = [voice.model_that_fits("en", acc)[0]]
     cached = _models_cached(need)
     def go():
         for n in need:
