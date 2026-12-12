@@ -155,12 +155,12 @@ def _live_model(language: str | None, final: bool) -> str | None:
     return None if language in (None, "", "auto", "en") else os.getenv("WHISPER_MODEL_MULTI", "small")
 
 
-def transcribe(path: str, timeout: float = 120, language: str | None = None, final: bool = False) -> str:
+def transcribe(path: str, timeout: float = 300, language: str | None = None, final: bool = False) -> str:
     """Text only, for live dictation. `language` (e.g. "hi", "gu", "en") skips detection and picks the model made for it. `final`: the sentence is finished, so use the more accurate model."""
     return live.run(path, language=language, model=_live_model(language, final), timeout=timeout, vad=True).get("text", "")
 
 
-def transcribe_auto(path: str, timeout: float = 120, final: bool = False) -> tuple[str, str]:
+def transcribe_auto(path: str, timeout: float = 300, final: bool = False) -> tuple[str, str]:
     """Language not chosen: listen with the general model to find the language, and when it is Gujarati, Hindi or Marathi decode again with the model made for it. -> (text, language)"""
     r = live.run(path, model="small", timeout=timeout, vad=True)
     lang = r.get("language") or "en"
