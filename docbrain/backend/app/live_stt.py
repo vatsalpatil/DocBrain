@@ -144,8 +144,8 @@ def warm_up() -> None:
 
 def _live_model(language: str | None, final: bool) -> str | None:
     from . import stt_models, voice
-    if final and language in ("gu", "mr") and voice.available_mb() > voice.MODEL_MB["large-v3"] * 1.2:
-        return "large-v3"                  # the most accurate model, whenever the other apps leave room for it: it understood real Gujarati and Marathi far better than the small ones
+    if final and language == "gu" and voice.available_mb() > voice.MODEL_MB["large-v3"] * 1.2:
+        return "large-v3"                  # the most accurate model, whenever the other apps leave room for it: it understood real Gujarati far better than the small ones. Marathi is the opposite: the tuned small Marathi model is more accurate than the large general one
     if language == "gu":
         return "gu-medium" if final and stt_models.has_local("gu-medium") else "gu"       # the tuned medium model for the finished sentence, the quick one while speaking
     if language == "mr":
@@ -157,7 +157,7 @@ def _live_model(language: str | None, final: bool) -> str | None:
 
 def transcribe(path: str, timeout: float = 300, language: str | None = None, final: bool = False) -> str:
     """Text only, for live dictation. `language` (e.g. "hi", "gu", "en") skips detection and picks the model made for it. `final`: the sentence is finished, so use the more accurate model."""
-    return live.run(path, language=language, model=_live_model(language, final), timeout=timeout, vad=True).get("text", "")
+    return live.run(path, language=language, model=_live_model(language, final), timeout=timeout, vad=True, beam=5 if final else 1).get("text", "")
 
 
 def transcribe_auto(path: str, timeout: float = 300, final: bool = False) -> tuple[str, str]:
