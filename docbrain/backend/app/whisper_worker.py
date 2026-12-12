@@ -25,6 +25,23 @@ THREADS = min(8, os.cpu_count() or 4)
 SUPPORTED = ["en", "hi", "gu", "mr"]
 
 
+def collapse_loops(text: str) -> str:
+    """Whisper sometimes gets stuck repeating a few words at the end ("जो बार जो बार जो बार..."). Keep the real words, drop the repetition."""
+    import re
+    w = text.split()
+    for n in range(1, 8):
+        i = 0
+        while i + 3 * n <= len(w):
+            if w[i:i + n] == w[i + n:i + 2 * n] == w[i + 2 * n:i + 3 * n]:
+                j = i + n
+                while w[j:j + n] == w[i:i + n]:
+                    j += n
+                w = w[:i + n] + w[j:]          # keep one copy
+            else:
+                i += 1
+    return re.sub(r"\s+", " ", " ".join(w)).strip()
+
+
 def _bad(text: str, lang: str | None) -> bool:
     """Did a greedy pass go wrong? Whisper sometimes loops on one syllable or slips into the wrong script; only a retry at a higher temperature fixes that."""
     import zlib
@@ -48,7 +65,7 @@ def _decode(model, audio, req: dict, emit, retry: bool, lang: str | None) -> dic
                                   temperature=temp, **kw)
     out, total = [], max(float(info.duration or 0), 0.01)
     for s in segs:
-        seg = {"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip(), "logprob": round(float(s.avg_logprob), 3)}
+        seg = {"start": round(s.start, 2), "end": round(s.end, 2), "text": collapse_loops(s.text.strip()), "logprob": round(float(s.avg_logprob), 3)}
         out.append(seg)
         if not retry:
             emit({"stage": "transcribe", "progress": round(min(1.0, s.end / total), 3), "segment": seg, "language": lang or info.language})

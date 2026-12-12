@@ -145,7 +145,7 @@ def warm_up() -> None:
 def transcribe(path: str, timeout: float = 120, language: str | None = None) -> str:
     """Text only, for live dictation. `language` (e.g. "hi", "gu", "en") skips detection and picks the multilingual model for non-English."""
     model = {"gu": "gu", "hi": "hi-fast", "mr": "mr"}.get(language or "") or (None if language in (None, "", "auto", "en") else os.getenv("WHISPER_MODEL_MULTI", "small"))
-    return live.run(path, language=language, model=model, timeout=timeout).get("text", "")
+    return live.run(path, language=language, model=model, timeout=timeout, vad=True).get("text", "")
 
 
 def analyze(path: str, **kw) -> dict:
