@@ -717,4 +717,11 @@ app.mount("/mcp", mcp_tools.mcp.streamable_http_app())  # remote MCP endpoint (s
 _STATIC = os.getenv("DOCBRAIN_STATIC", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "static"))
 if os.path.isdir(_STATIC):
     from fastapi.staticfiles import StaticFiles
-    app.mount("/", StaticFiles(directory=_STATIC, html=True), name="web")
+    class _Web(StaticFiles):
+        """The page itself (index.html) is never cached, so a browser picks up a new version right after a deploy instead of asking for old, removed files."""
+        async def get_response(self, path, scope):
+            r = await super().get_response(path, scope)
+            if path in ("", ".", "index.html") or r.headers.get("content-type", "").startswith("text/html"):
+                r.headers["Cache-Control"] = "no-cache, must-revalidate"
+            return r
+    app.mount("/", _Web(directory=_STATIC, html=True), name="web")

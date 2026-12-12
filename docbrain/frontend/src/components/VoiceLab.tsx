@@ -93,7 +93,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
         if (!live) return
         if (j.status === 'running') setJob((o) => o && { ...o, progress: j.progress, stage: j.stage, partial: j.partial ?? o.partial, model_status: j.model_status, duration: j.duration ?? o.duration, elapsed: j.elapsed })
         else { window.clearInterval(t); setJob(null); if (j.status === 'done' && j.report) { setReport(j.report); if (j.report.doc_id) { setAudioUrl((u) => u ?? `/api/documents/${j.report!.doc_id}/file`); onSaved() } } else setErr(j.error || 'The analysis failed.') }
-      } catch (e) { window.clearInterval(t); setJob(null); setErr((e as Error).message) }
+      } catch (e) { window.clearInterval(t); setJob(null); const m = (e as Error).message; setErr(/unknown or expired/i.test(m) ? 'The server was restarted (an update was installed) while this was running, so the analysis was lost. Press Analyse voice again. If the page looks old, refresh it with Ctrl+Shift+R.' : m) }
     }, 1000)
     return () => { live = false; window.clearInterval(t) }
   }, [job?.id]) // eslint-disable-line react-hooks/exhaustive-deps
