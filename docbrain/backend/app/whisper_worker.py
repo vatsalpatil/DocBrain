@@ -21,7 +21,29 @@ import sys
 from app import stt_models
 
 DEFAULT_MODEL = os.getenv("WHISPER_MODEL", "base")            # quick English dictation
-THREADS = min(8, os.cpu_count() or 4)
+def _spare_threads() -> int:
+    """How many CPU threads to use right now: the cores the other apps are not using. A busy machine gets 1 or 2, an idle one gets up to 8."""
+    n = os.cpu_count() or 4
+    try:
+        busy = os.getloadavg()[0]
+    except (AttributeError, OSError):
+        busy = n / 2
+    return int(max(1, min(8, round(n - busy))))
+
+
+def _be_nice() -> None:
+    """Run at low priority, so the other apps on the machine always come first."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), 0x00004000)   # BELOW_NORMAL
+        else:
+            os.nice(15)
+    except Exception:
+        pass
+
+
+IDLE_SECONDS = int(os.getenv("DOCBRAIN_MODEL_IDLE", "45"))      # models are dropped from memory this long after the last request
 SUPPORTED = ["en", "hi", "gu", "mr"]
 
 
@@ -101,7 +123,7 @@ class Engine:
                 self.models.clear(); self.order.clear(); self.nllb = None
                 import gc; gc.collect()
             self.emit({"stage": "load", "model": name})
-            self.models[name] = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=THREADS)
+            self.models[name] = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=_spare_threads())
             self.order.append(name)
             while len(self.order) > 3:                    # keep memory in check: drop the least recently used model (never the one just loaded)
                 old = self.order.pop(0)
@@ -160,7 +182,7 @@ class Engine:
             import gc; gc.collect()
             model, sp = stt_models.nllb_paths(self.emit, small)
             self.emit({"stage": "load", "model": "translation"})
-            self.nllb = (ctranslate2.Translator(model, device="cpu", compute_type="int8", inter_threads=1, intra_threads=THREADS), spm.SentencePieceProcessor(model_file=sp))
+            self.nllb = (ctranslate2.Translator(model, device="cpu", compute_type="int8", inter_threads=1, intra_threads=_spare_threads()), spm.SentencePieceProcessor(model_file=sp))
         tr, sp = self.nllb
         src_code = stt_models.NLLB_CODES.get(lang)
         if not src_code or not texts:
@@ -184,32 +206,52 @@ def main(path: str) -> None:
 
 
 def serve() -> None:
+    import threading
+    import time
+    _be_nice()
+
     def emit(o: dict):
         sys.stdout.write(json.dumps(o, ensure_ascii=True) + "\n"); sys.stdout.flush()
 
     eng = Engine(emit)
-    eng.get(DEFAULT_MODEL)
+    busy = threading.Lock()
+    last = [time.time()]
+
+    def janitor():
+        """Other apps come first: when nothing has been asked for a while, give all the models' memory back."""
+        while True:
+            time.sleep(10)
+            if time.time() - last[0] > IDLE_SECONDS and (eng.models or eng.nllb) and busy.acquire(blocking=False):
+                try:
+                    eng.models.clear(); eng.order.clear(); eng.nllb = None
+                    import gc; gc.collect()
+                finally:
+                    busy.release()
+    threading.Thread(target=janitor, daemon=True).start()
     emit({"ready": True})
     for line in sys.stdin:
         line = line.strip()
         if not line:
             continue
-        try:
-            req = json.loads(line) if line.startswith("{") else {"path": line}
-            if req.get("preload"):
-                if req["preload"] == "translation":
-                    eng.translate(["x"], "hi")
+        with busy:
+            try:
+                req = json.loads(line) if line.startswith("{") else {"path": line}
+                if req.get("preload"):
+                    if req["preload"] == "translation":
+                        eng.translate(["x"], "hi")
+                    else:
+                        eng.get(req["preload"])
+                    emit({"preloaded": req["preload"]})
+                elif req.get("detect"):
+                    emit(eng.detect(req["detect"]))
+                elif "translate" in req:
+                    emit({"translations": eng.translate(req["translate"], req.get("lang", "hi"), bool(req.get("small")))})
                 else:
-                    eng.get(req["preload"])
-                emit({"preloaded": req["preload"]})
-            elif req.get("detect"):
-                emit(eng.detect(req["detect"]))
-            elif "translate" in req:
-                emit({"translations": eng.translate(req["translate"], req.get("lang", "hi"), bool(req.get("small")))})
-            else:
-                emit(eng.transcribe(req))
-        except Exception as e:  # keep serving after a bad recording
-            emit({"error": str(e)[:300]})
+                    emit(eng.transcribe(req))
+            except Exception as e:  # keep serving after a bad recording
+                emit({"error": str(e)[:300]})
+            finally:
+                last[0] = time.time()
 
 
 if __name__ == "__main__":

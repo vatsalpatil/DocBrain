@@ -26,7 +26,18 @@ SPECS = {
 NLLB = ("OpenNMT/nllb-200-distilled-1.3B-ct2-int8", "JustFrederik/nllb-200-distilled-600M-ct2-int8")   # model, repo that has the sentencepiece file
 NLLB_CODES = {"gu": "guj_Gujr", "hi": "hin_Deva", "mr": "mar_Deva", "en": "eng_Latn", "bn": "ben_Beng", "ta": "tam_Taml", "te": "tel_Telu", "kn": "kan_Knda", "ml": "mal_Mlym",
               "pa": "pan_Guru", "ur": "urd_Arab", "ne": "npi_Deva", "fr": "fra_Latn", "de": "deu_Latn", "es": "spa_Latn", "ar": "arb_Arab"}
-SPECIALIST = {"gu", "hi", "mr"}
+SPECIALIST = {"gu", "hi", "mr", "gu-medium", "mr-small"}
+# Language models that exist only as a folder on this computer (CTranslate2 conversions of IIT Madras' Gujarati medium and a Marathi small model). They are not downloaded:
+# put the folder in <HF_HOME>/docbrain-models/<name> (it holds model.bin, config.json, vocabulary.json, tokenizer.json, preprocessor_config.json). Without them the app uses the models above.
+LOCAL_ONLY = ("gu-medium", "mr-small")
+
+
+def local_dir(name: str) -> str:
+    return os.path.join(_hf_home(), "docbrain-models", name)
+
+
+def has_local(name: str) -> bool:
+    return os.path.exists(os.path.join(local_dir(name), "model.bin"))
 
 
 def _hf_home() -> str:
@@ -72,6 +83,10 @@ def _fix_tokenizer(folder: str, donor: str | None, emit) -> str:
 
 def stt_path(name: str, emit=lambda e: None) -> str:
     """A faster-whisper model name (tiny, base, small, medium, large-v3...) or one of our language keys (gu, hi, mr) -> a folder or name WhisperModel can load."""
+    if name in LOCAL_ONLY:
+        if not has_local(name):
+            raise FileNotFoundError(f"The {name} model is not installed on this computer")
+        return local_dir(name)
     if name in SPECS:
         repo, donor, mb = SPECS[name]
         if repo.startswith(("http://", "https://")):     # a zip of a converted model, e.g. a GitHub release asset

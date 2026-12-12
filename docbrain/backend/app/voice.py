@@ -257,7 +257,7 @@ def mmss(t: float) -> str:
 LEVELS = ("low", "medium", "high")
 # Rough memory each speech model needs while it runs (MB, int8). The big ones can use the server's whole free memory, and the operating system then kills the app
 # (this really happened on the 16 GB server, which shares its memory with other apps), so a model is only used when it fits.
-MODEL_MB = {"large-v3": 4200, "large-v3-turbo": 2300, "medium": 2000, "hi": 1700, "small": 900, "gu": 900, "hi-fast": 900, "base": 500, "mr": 4200}
+MODEL_MB = {"gu-medium": 1500, "mr-small": 900, "large-v3": 4200, "large-v3-turbo": 2300, "medium": 2000, "hi": 1700, "small": 900, "gu": 900, "hi-fast": 900, "base": 500, "mr": 4200}
 TRANSLATOR_MB = 2200
 
 
@@ -313,6 +313,11 @@ def pick_model(language: str | None, accuracy: str | None) -> str:
     """Speech model for a language at an accuracy level. Gujarati, Hindi and Marathi never use plain small Whisper above the low level: it is far less accurate on them."""
     lv = level_of(accuracy)
     lang = language if language in ("gu", "hi", "mr", "en") else "en"
+    from . import stt_models
+    if lang == "mr" and stt_models.has_local("mr-small"):
+        return "mr-small"                 # the tuned Marathi model beats the big general one (character errors 17 percent against 29), at every level
+    if lang == "gu" and stt_models.has_local("gu-medium") and lv != "low":
+        return "large-v3" if lv == "high" else "gu-medium"       # High prefers the largest model; it steps down to the tuned medium one when memory is short
     if lang == "mr" and os.getenv("DOCBRAIN_MR_MODEL") and lv != "low":
         return "mr"                       # a Marathi model tuned for the language, when one is configured
     return MODELS[lv][lang]
@@ -364,7 +369,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
 
     # 2) speech to text with the model made for that language
     prog(0.2, "Transcribing", duration=round(total, 1))
-    beam = 5 if model in ("hi", "hi-fast", "gu", "small", "medium") and level_of(accuracy) != "low" else 1     # a wider search from Medium up
+    beam = 5 if model in ("hi", "hi-fast", "gu", "gu-medium", "mr-small", "small", "medium") and level_of(accuracy) != "low" else 1     # a wider search from Medium up
     try:
         res = live_stt.analyze(path, language=lang_guess, model=model, on_event=lambda m: on_event(m, 0.2, 0.62, "Transcribing"), vad=True, beam=beam)
     except Exception:

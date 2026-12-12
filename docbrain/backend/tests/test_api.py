@@ -902,6 +902,13 @@ def test_login_page_and_oauth_connection_for_mcp(tmp_path, monkeypatch):
         assert new["access_token"] != tok["access_token"]
 
 
+@pytest.fixture(autouse=True)
+def _no_local_models(monkeypatch):
+    """Tests must not depend on tuned models that happen to be installed on this computer."""
+    from app import stt_models
+    monkeypatch.setattr(stt_models, "has_local", lambda name: False)
+
+
 def test_user_id_and_password_login_and_public_demo_protection(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DB", str(tmp_path / "u.db"))
     monkeypatch.setenv("DOCBRAIN_SETTINGS", str(tmp_path / "s.json"))
@@ -1188,3 +1195,14 @@ def test_a_model_is_only_used_when_it_fits_in_memory_so_the_server_is_not_killed
     assert voice.model_that_fits("hi", "high", free_mb=2700)[0] == "hi"   # Hindi's best model is small enough
     assert voice.model_that_fits("gu", "high", free_mb=300)[1] == "low"    # never nothing: Low is the last resort
     assert voice.available_mb() > 0
+
+
+def test_tuned_local_models_are_used_when_installed_and_cpu_threads_follow_spare_cores(monkeypatch):
+    from app import stt_models, voice, whisper_worker
+    monkeypatch.setattr(stt_models, "has_local", lambda name: False)
+    assert voice.pick_model("gu", "medium") == "gu" and voice.pick_model("mr", "high") == "large-v3"
+    monkeypatch.setattr(stt_models, "has_local", lambda name: True)
+    assert voice.pick_model("gu", "medium") == "gu-medium" and voice.pick_model("gu", "high") == "large-v3" and voice.pick_model("gu", "low") == "gu"
+    assert voice.pick_model("mr", "low") == "mr-small" and voice.pick_model("mr", "high") == "mr-small"     # the tuned Marathi model is best at every level
+    assert voice.model_that_fits("gu", "high", free_mb=1800)[0] == "gu-medium"      # a server with little free memory gets the tuned medium model, not the 4 GB one
+    assert 1 <= whisper_worker._spare_threads() <= 8
