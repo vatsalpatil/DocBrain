@@ -34,9 +34,6 @@ def _ydl(opts: dict):
         import yt_dlp
     except ImportError as e:                      # pragma: no cover
         raise VideoRefused("YouTube support is not installed on this server.") from e
-    ck = os.getenv("DOCBRAIN_YT_COOKIES", "")           # optional: a cookies.txt the owner chooses to provide, for servers that YouTube treats as bots
-    if ck and os.path.isfile(ck):
-        opts = {"cookiefile": ck, **opts}
     return yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "socket_timeout": 20, "retries": 2, **opts})
 
 
