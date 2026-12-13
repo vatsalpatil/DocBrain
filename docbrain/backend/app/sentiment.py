@@ -88,12 +88,27 @@ NATIVE = {
     "આભાર": 0.8, "ધન્યવાદ": 0.8, "ખૂબ સરસ": 0.8, "સરસ": 0.6, "સારું": 0.4, "સારો": 0.4, "ખુશ": 0.7, "મજા": 0.6, "અભિનંદન": 0.8, "પ્રેમ": 0.6, "સંતોષ": 0.7,
     "आभार": 0.8, "छान": 0.6, "आनंद": 0.7, "अभिनंदन": 0.8, "समाधान": 0.5, "मस्त": 0.6,
 }
-_NATIVE_NEG = ("नहीं", "ना ", "मत ", "નથી", "ન ", "નહીં", "नाही", "नको")
+NATIVE.update({
+    "दुख": -0.7, "દુઃખ": -0.7, "दुःख": -0.7, "ડર": -0.5, "डर": -0.5, "शिकायत": -0.5, "ફરિયાદ": -0.5, "तक्रार": -0.5, "देर करते": -0.5, "મોડું": -0.4, "उशीर": -0.4,
+    "सहन नहीं": -0.7, "સહન નહીં": -0.7, "સહન નથી": -0.7, "सहन होणार नाही": -0.7, "बर्दाश्त नहीं": -0.7, "कमाल": 0.7, "वाह": 0.5, "ठीक है": 0.3, "બરાબર": 0.3, "ठीक आहे": 0.3, "छान": 0.6,
+})
+NATIVE.pop("बर्दाश्त", None)
+_NEGATORS = ("नहीं", "नही", "नहि", "नथी", "નથી", "નહીં", "નહિ", "नाही", "नको", "ना ", "मत ")
 
 
 def native_score(text: str) -> float:
-    """Feeling in the original-language words: the strongest clear cue, nudged by how many there are. 0 when nothing is recognised."""
-    hits = [w for k, w in NATIVE.items() if k in text]
+    """Feeling in the original-language words: the strongest clear cue, nudged by how many there are. 0 when nothing is recognised.
+    A cue followed by a "not" word flips: "not happy" is unhappy, "no complaint" is content."""
+    hits: list[float] = []
+    for k, w in NATIVE.items():
+        at = text.find(k)
+        if at < 0:
+            continue
+        if not any(n in k for n in _NEGATORS):
+            tail = text[at + len(k): at + len(k) + 16]
+            if any(n in tail for n in _NEGATORS) and abs(w) >= 0.3:
+                w = -0.9 * w if w > 0 else -0.7 * w
+        hits.append(w)
     if not hits:
         return 0.0
     top = max(hits, key=abs)

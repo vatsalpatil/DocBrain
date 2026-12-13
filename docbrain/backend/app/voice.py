@@ -212,8 +212,14 @@ def sentiments(en_texts: list[str], native: list[str] | None = None) -> tuple[li
         if got is None:
             return [round(x, 2) for x in lex], "words"
         out += got
-    # two opinions are better than one: the AI model reads meaning, the word list is steady and cannot be talked into anything
-    return [round(float(np.clip(0.7 * a + 0.3 * b, -1, 1)), 2) for a, b in zip(out, lex)], "ai"
+    # two opinions are better than one: the AI model reads meaning, the word list is steady and cannot be talked into anything.
+    # When the original-language words show a clear feeling, that counts half: free AI models often miss idioms and slang in Hindi, Gujarati and Marathi
+    final = []
+    for i, (a, b) in enumerate(zip(out, lex)):
+        base = 0.7 * a + 0.3 * b
+        nat = _sent.native_score(native[i]) if native else 0.0
+        final.append(round(float(np.clip(0.5 * base + 0.5 * nat if abs(nat) >= 0.3 else base, -1, 1)), 2))
+    return final, "ai"
 
 
 def ai_summary(en_text: str, lang_name: str) -> dict | None:

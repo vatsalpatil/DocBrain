@@ -53,7 +53,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
   async function startRec() {
     setErr('')
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
+      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })      // no automatic volume levelling: it would flatten loud and quiet speech to the same level, and the tone of voice is measured from how loud and lively it is
       stream.current = s; chunks.current = []
       const c = new AudioContext(); ctx.current = c; const an = c.createAnalyser(); an.fftSize = 128; c.createMediaStreamSource(s).connect(an); setAnalyser(an)
       const r = new MediaRecorder(s); mr.current = r

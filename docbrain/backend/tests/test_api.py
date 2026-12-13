@@ -1228,3 +1228,12 @@ def test_sentiment_reads_the_original_hindi_gujarati_marathi_words_too():
     assert sentiment.native_score("मेरी बोली हुई बात समझ में आ रही है") == 0.0
     scores, who = voice.sentiments(["Don't worry about it."], ["जरा दिमाग मत खाइए।"])
     assert scores[0] < -0.3
+
+
+def test_native_sentiment_with_negation_on_a_labelled_set():
+    from app import sentiment
+    S = [("मैं आपसे बिल्कुल खुश नहीं हूँ", -1), ("सब ठीक है, कोई शिकायत नहीं", 1), ("મને બહુ દુઃખ થયું", -1), ("બધું બરાબર છે, કોઈ ફરિયાદ નથી", 1), ("सगळं ठीक आहे, काही तक्रार नाही", 1),
+         ("तुम्ही नेहमी उशीर करता, आता सहन होणार नाही", -1), ("आपकी सर्विस बहुत अच्छी थी, धन्यवाद", 1), ("यह कितने का है?", 0), ("जरा दिमाग मत खाइए", -1), ("મારો ઓર્ડર હજી સુધી આવ્યો નથી અને હું બહુ હેરાન છું", -1)]
+    for t, want in S:
+        sc = sentiment.native_score(t)
+        assert (1 if sc > 0.25 else -1 if sc < -0.25 else 0) == want, (t, sc)
