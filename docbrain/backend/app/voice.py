@@ -155,9 +155,14 @@ def emotion_of(arousal: float, valence: float, text: float = 0.0) -> tuple[str, 
     if arousal > 0.3 and text <= -0.4:
         label = "Angry" if arousal > 0.45 else "Tense"        # loud with clearly negative words is never 'Excited', whatever the pitch says
     elif arousal > 0.3:
-        label = "Excited" if valence > 0.12 else ("Angry" if arousal > 0.45 and valence < -0.2 else "Tense") if valence < -0.12 else "Excited"
+        if valence < -0.12:
+            label = "Angry" if arousal > 0.45 and valence < -0.2 else "Tense"
+        else:
+            label = "Excited" if (text >= 0.15 or valence > 0.25) else "Neutral"      # lively speech with plain words is not 'excited'
     elif text <= -0.4:
         label = "Sad" if arousal < -0.4 else "Negative"
+    elif arousal < -0.28 and text >= 0.4:
+        label = "Positive"                                     # quiet but clearly happy words
     elif arousal < -0.28:
         label = "Sad" if (valence < -0.28 and text <= -0.15) else "Calm"
     else:
