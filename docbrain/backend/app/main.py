@@ -21,7 +21,6 @@ import json
 import os
 import re
 import tempfile
-import types
 import threading
 import time
 
@@ -34,7 +33,7 @@ import shutil
 
 from fastapi import Form, Request
 
-from . import ai, auth, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store, voice, web, ytvideo
+from . import ai, auth, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store, voice, web
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -549,7 +548,7 @@ AUDIO_VIDEO = {"mp3", "wav", "m4a", "ogg", "webm", "flac", "aac", "mp4", "mov", 
 
 @app.post("/api/voice/jobs")
 def voice_start(file: UploadFile | None = File(None), doc_id: int | None = Form(None), language: str = Form("auto"), accuracy: str = Form("high"),
-                translate: bool = Form(True), save: bool = Form(True), folder_id: int | None = Form(None), url: str | None = Form(None)):
+                translate: bool = Form(True), save: bool = Form(True), folder_id: int | None = Form(None)):
     """Analyse a recording (an upload, or one already in the library): transcript in its own language, English translation, tone of voice, emotion
     and sentiment, summary. Runs in the background; poll GET /api/voice/jobs/{id}."""
     lang = language if language == "auto" or (language.isalpha() and len(language) <= 3) else "auto"
@@ -563,26 +562,18 @@ def voice_start(file: UploadFile | None = File(None), doc_id: int | None = Form(
             store.ev_add("voice", d["name"])
         return {"job_id": voice.start_job(path, d["name"], language=lang, accuracy=acc, translate=translate,
                                           on_done=lambda rep: (store.voice_save(doc_id, rep), {**rep, "doc_id": doc_id})[1])}
-    if url and url.strip():
-        try:
-            ypath, name = ytvideo.download_audio(url)             # refuses anything but a single YouTube video of up to 5 minutes
-        except ytvideo.VideoRefused as e:
-            raise HTTPException(422, str(e))
-        ext = os.path.splitext(name)[1].lower()
-        t = types.SimpleNamespace(name=ypath)
-    elif file is None:
-        raise HTTPException(422, "Send a recording, a YouTube link or a doc_id.")
-    else:
-        ext = os.path.splitext(file.filename or "")[1].lower() or ".webm"
-        if ext.lstrip(".") not in AUDIO_VIDEO:
-            raise HTTPException(415, "Please send an audio or video file (mp3, wav, m4a, webm, mp4...).")
-        data = file.file.read(MAX_MB * 1024 * 1024 + 1)
-        if len(data) > MAX_MB * 1024 * 1024:
-            raise HTTPException(413, f"Recording too large (limit {MAX_MB} MB)")
-        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as t:
-            t.write(data)
-        name = file.filename or f"recording{ext}"
-    if not url and re.fullmatch(r"(?i)(recording|audio|voice|rec)[ _-]?\d*\.\w+", name):     # a generic name: add the date and time so recordings can be told apart
+    if file is None:
+        raise HTTPException(422, "Send a recording or a doc_id.")
+    ext = os.path.splitext(file.filename or "")[1].lower() or ".webm"
+    if ext.lstrip(".") not in AUDIO_VIDEO:
+        raise HTTPException(415, "Please send an audio or video file (mp3, wav, m4a, webm, mp4...).")
+    data = file.file.read(MAX_MB * 1024 * 1024 + 1)
+    if len(data) > MAX_MB * 1024 * 1024:
+        raise HTTPException(413, f"Recording too large (limit {MAX_MB} MB)")
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as t:
+        t.write(data)
+    name = file.filename or f"recording{ext}"
+    if re.fullmatch(r"(?i)(recording|audio|voice|rec)[ _-]?\d*\.\w+", name):     # a generic name: add the date and time so recordings can be told apart
         import datetime
         name = datetime.datetime.now().strftime("recording_%Y%m%d_%H%M%S") + ext
     if settings.tracking_on():
@@ -596,15 +587,6 @@ def voice_start(file: UploadFile | None = File(None), doc_id: int | None = Form(
             rep = {**rep, "doc_id": info["id"]}
         return rep
     return {"job_id": voice.start_job(t.name, name, language=lang, accuracy=acc, translate=translate, on_done=done, cleanup=t.name)}
-
-
-@app.post("/api/voice/url-info")
-def voice_url_info(url: str = Form(...)):
-    """Title and length of a YouTube video, and whether it is short enough (up to 5 minutes), without downloading it."""
-    try:
-        return ytvideo.info(url)
-    except ytvideo.VideoRefused as e:
-        raise HTTPException(422, str(e))
 
 
 @app.get("/api/voice/jobs/{job_id}")
