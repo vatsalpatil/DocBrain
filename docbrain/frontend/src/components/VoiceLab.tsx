@@ -1,4 +1,4 @@
-import { AudioLines, FileAudio, Library, Loader2, Mic, Square, Upload } from 'lucide-react'
+import { AlertCircle, AudioLines, CheckCircle2, FileAudio, Library, Loader2, Mic, Square, Upload } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { getDocVoice, getVoiceJob, startVoiceJob, warmupVoice, type Doc, type VoiceJob, type VoiceReport as Report } from '@/api'
 import { VoiceReport } from '@/components/VoiceReport'
@@ -17,6 +17,19 @@ const AV = new Set(['mp3', 'wav', 'm4a', 'ogg', 'webm', 'flac', 'aac', 'mp4', 'm
 /** "20261213_140532" (YYYYMMDD_HHMMSS, local time): the date and time make every recording recognisable in the library. */
 const stamp = () => { const d = new Date(), p = (n: number) => String(n).padStart(2, '0'); return `recording_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}` }
 const mmss = (t: number) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`
+
+function Step({ n, title, hint, children }: { n: number; title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <section aria-labelledby={`vl-step-${n}`}>
+      <div className="mb-2.5 flex items-center gap-2.5">
+        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-xs font-bold text-primary" aria-hidden="true">{n}</span>
+        <h2 id={`vl-step-${n}`} className="text-sm font-semibold">{title}</h2>
+        {hint && <span className="hidden text-xs text-muted-foreground sm:inline">{hint}</span>}
+      </div>
+      {children}
+    </section>
+  )
+}
 
 /** Speech in, insight out: record or upload a voice in Hindi, Gujarati, English (or any language), then see the transcript in its own script, the English translation,
  *  the tone of voice, emotion and sentiment over time, a summary and action items. */
@@ -123,70 +136,75 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
   }, [job?.id, job?.progress]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = !rec && !job && (blob || docId !== '')
+  const chosen = docId !== '' ? media.find((d) => d.id === docId)?.name : blob?.name
   return (
-    <div className="mx-auto max-w-5xl space-y-5 pb-10">
-      <div>
-        <h1 className="flex items-center gap-2 text-2xl font-bold"><AudioLines className="size-6 text-accent" /><span className="gradient-text">Voice Lab</span></h1>
-        <p className="text-sm text-muted-foreground">Record or upload a voice in Hindi, Gujarati, Marathi, English or any language. You get the words in their own script, an English translation, and how it was said: tone, emotion and sentiment over time.</p>
-      </div>
-
-      <div className="glass space-y-4 rounded-2xl border border-border p-5">
+    <div className="mx-auto max-w-5xl space-y-5 pb-28 sm:pb-10">
+      <header className="space-y-3">
         <div>
-          <p className="mb-2 text-sm font-medium">Language spoken</p>
-          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Language spoken">
-            {LANGS.map((l) => <button key={l.id} role="radio" aria-checked={lang === l.id} onClick={() => setLang(l.id)} className={cn('rounded-xl border px-4 py-2 text-left transition', lang === l.id ? 'border-primary bg-primary/15' : 'border-border hover:border-primary/60')}><span className="block text-base font-semibold" lang={l.id === 'auto' ? undefined : l.id}>{l.label}</span><span className="block text-xs text-muted-foreground">{l.sub}</span></button>)}
-          </div>
+          <h1 className="flex items-center gap-2.5 text-2xl font-bold tracking-tight sm:text-3xl"><span className="grid size-10 place-items-center rounded-xl bg-primary/15"><AudioLines className="size-5 text-accent" /></span><span className="gradient-text">Voice Lab</span></h1>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Turn a voice into words, an English translation, and how it was said: tone, emotion and sentiment over time.</p>
         </div>
+        <ul className="flex flex-wrap gap-1.5 text-xs text-muted-foreground" aria-label="What you get">
+          {['Transcript in its own script', 'English translation', 'Emotion timeline', 'Summary and action items'].map((t) => <li key={t} className="rounded-full border border-border bg-card/60 px-2.5 py-1">{t}</li>)}
+        </ul>
+      </header>
 
-        <div className="grid gap-3 md:grid-cols-3">
-          <div className="rounded-xl border border-border bg-card/50 p-4">
-            <p className="mb-2 flex items-center gap-2 text-sm font-medium"><Mic className="size-4 text-accent" />Record</p>
-            {rec ? (
-              <div className="space-y-2"><div className="flex items-center gap-3"><Waveform analyser={analyser} bars={26} className="h-8 flex-1" /><span className="font-mono text-sm">{mmss(secs)}</span></div>
-                <Button onClick={stopRec} variant="outline" className="w-full gap-2"><Square className="size-4 fill-current" />Stop</Button></div>
-            ) : <Button onClick={startRec} disabled={!!job} className="w-full gap-2"><Mic className="size-4" />Start recording</Button>}
+      <div className="glass space-y-6 rounded-2xl border border-border p-4 sm:p-6">
+        <Step n={1} title="Language spoken" hint="Auto-detect works for most recordings">
+          <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap sm:overflow-visible" role="radiogroup" aria-label="Language spoken">
+            {LANGS.map((l) => <button key={l.id} type="button" role="radio" aria-checked={lang === l.id} onClick={() => setLang(l.id)} className={cn('shrink-0 rounded-xl border px-4 py-2 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary', lang === l.id ? 'border-primary bg-primary/15 shadow-[0_0_0_1px_var(--color-primary)]' : 'border-border hover:border-primary/60')}><span className="block text-base font-semibold" lang={l.id === 'auto' ? undefined : l.id}>{l.label}</span><span className="block text-xs text-muted-foreground">{l.sub}</span></button>)}
           </div>
-          <div className="rounded-xl border border-dashed border-border bg-card/50 p-4" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files) }}>
-            <p className="mb-2 flex items-center gap-2 text-sm font-medium"><Upload className="size-4 text-accent" />Upload</p>
-            <input ref={fileIn} type="file" hidden accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.webm,.flac,.aac,.mp4,.mov,.mkv" onChange={(e) => { pick(e.target.files); e.target.value = '' }} />
-            <Button variant="outline" onClick={() => fileIn.current?.click()} disabled={rec || !!job} className="w-full gap-2"><FileAudio className="size-4" />Choose or drop a file</Button>
-          </div>
-          <div className="rounded-xl border border-border bg-card/50 p-4">
-            <p className="mb-2 flex items-center gap-2 text-sm font-medium"><Library className="size-4 text-accent" />From your library</p>
-            <select value={docId} onChange={(e) => { const id = e.target.value ? Number(e.target.value) : ''; setDocId(id); setErr(''); if (id !== '') { setBlob(null); setReport(null); getDocVoice(id).then((r) => { setReport(r); setAudioUrl(`/api/documents/${id}/file`) }).catch(() => {}) } }} disabled={rec || !!job} aria-label="Audio or video already in your library" className="w-full rounded-lg border border-border bg-background px-2 py-2 text-sm">
-              <option value="">{media.length ? 'Pick a recording…' : 'No audio or video yet'}</option>
-              {media.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </select>
-          </div>
-        </div>
+        </Step>
 
-        {(blob || docId !== '') && !rec && (
-          <p className="flex items-center gap-2 text-sm"><FileAudio className="size-4 text-primary" />Ready: <b>{docId !== '' ? media.find((d) => d.id === docId)?.name : blob?.name}</b>{blob && <span className="text-muted-foreground">({(blob.b.size / 1e6).toFixed(1)} MB)</span>}</p>
-        )}
+        <Step n={2} title="Add your voice" hint="Record, upload, or reuse a saved one">
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className={cn('flex flex-col rounded-xl border bg-card/50 p-4 transition', rec ? 'border-red-400/60 bg-red-500/5' : 'border-border')}>
+              <p className="mb-3 flex items-center gap-2 text-sm font-medium"><Mic className="size-4 text-accent" />Record now</p>
+              {rec ? (
+                <div className="mt-auto space-y-3"><div className="flex items-center gap-3"><span className="relative flex size-2.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-red-400/70" /><span className="relative inline-flex size-2.5 rounded-full bg-red-500" /></span><Waveform analyser={analyser} bars={26} className="h-8 flex-1" /><span className="font-mono text-sm tabular-nums">{mmss(secs)}</span></div>
+                  <Button onClick={stopRec} variant="outline" className="w-full gap-2"><Square className="size-4 fill-current" />Stop recording</Button></div>
+              ) : <Button onClick={startRec} disabled={!!job} className="mt-auto w-full gap-2"><Mic className="size-4" />Start recording</Button>}
+            </div>
+            <div className="flex flex-col rounded-xl border border-dashed border-border bg-card/50 p-4 transition hover:border-primary/60" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files) }}>
+              <p className="mb-3 flex items-center gap-2 text-sm font-medium"><Upload className="size-4 text-accent" />Upload a file</p>
+              <input ref={fileIn} type="file" hidden accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.webm,.flac,.aac,.mp4,.mov,.mkv" onChange={(e) => { pick(e.target.files); e.target.value = '' }} />
+              <Button variant="outline" onClick={() => fileIn.current?.click()} disabled={rec || !!job} className="mt-auto w-full gap-2"><FileAudio className="size-4" />Choose or drop a file</Button>
+            </div>
+            <div className="flex flex-col rounded-xl border border-border bg-card/50 p-4">
+              <p className="mb-3 flex items-center gap-2 text-sm font-medium"><Library className="size-4 text-accent" />From your library</p>
+              <select value={docId} onChange={(e) => { const id = e.target.value ? Number(e.target.value) : ''; setDocId(id); setErr(''); if (id !== '') { setBlob(null); setReport(null); getDocVoice(id).then((r) => { setReport(r); setAudioUrl(`/api/documents/${id}/file`) }).catch(() => {}) } }} disabled={rec || !!job} aria-label="Audio or video already in your library" className="mt-auto w-full rounded-lg border border-border bg-background px-2.5 py-2 text-sm focus-visible:outline-2 focus-visible:outline-primary">
+                <option value="">{media.length ? 'Pick a recording…' : 'No audio or video yet'}</option>
+                {media.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </div>
+          </div>
+          {chosen && !rec && (
+            <p className="mt-3 flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm" role="status"><CheckCircle2 className="size-4 shrink-0 text-primary" /><span className="min-w-0 flex-1 truncate">Ready: <b>{chosen}</b></span>{blob && <span className="shrink-0 text-xs text-muted-foreground">{(blob.b.size / 1e6).toFixed(1)} MB</span>}</p>
+          )}
+        </Step>
 
-        <div>
-          <p className="mb-2 flex items-baseline gap-2 text-sm font-medium">Accuracy <span className="text-xs font-normal text-muted-foreground">a bigger model hears more correctly but takes longer, so this sets the speed</span></p>
+        <Step n={3} title="Accuracy" hint="A bigger model hears more correctly but takes longer">
           <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Accuracy level">
             {LEVELS.map((l) => (
-              <button key={l.id} type="button" role="radio" aria-checked={level === l.id} onClick={() => setLevel(l.id)} className={cn('rounded-xl border px-4 py-2.5 text-left transition', level === l.id ? 'border-primary bg-primary/15' : 'border-border hover:border-primary/60')}>
+              <button key={l.id} type="button" role="radio" aria-checked={level === l.id} onClick={() => setLevel(l.id)} className={cn('rounded-xl border px-4 py-2.5 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary', level === l.id ? 'border-primary bg-primary/15 shadow-[0_0_0_1px_var(--color-primary)]' : 'border-border hover:border-primary/60')}>
                 <span className="flex items-center justify-between"><span className="font-semibold">{l.label}</span><span className="flex items-center gap-0.5" aria-hidden="true">{[0, 1, 2].map((i) => <i key={i} className={cn('h-3 w-1.5 rounded-sm', i <= l.rank ? 'bg-primary' : 'bg-muted')} />)}</span></span>
                 <span className="block text-xs text-muted-foreground">{l.hint}</span>
                 <span className="mt-0.5 block text-xs tabular-nums text-accent">{l.speed}</span>
               </button>
             ))}
           </div>
-        </div>
+        </Step>
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
-          <label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={translate} onChange={(e) => setTranslate(e.target.checked)} />Translate to English</label>
-          <label className="flex items-center gap-2" title="Adds the recording and its transcript to Data sources so you can chat about it"><input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={save} onChange={(e) => setSave(e.target.checked)} />Save to my library</label>
-          <span className="flex-1" />
-          <Button onClick={() => analyse()} disabled={!ready} className="gap-2"><AudioLines className="size-4" />Analyse voice</Button>
-        </div>
         {model && !job && <p className="text-xs text-muted-foreground">{model.cached ? 'Speech model ready on this server.' : `The first analysis downloads the speech model once (${level === 'high' ? 'about 3 GB' : level === 'medium' ? 'about 1.6 GB' : 'about 0.5 GB'}), then it is instant. It is being prepared now.`}</p>}
-        {err && <p role="alert" className="text-sm text-red-400">{err}</p>}
+        {err && <p role="alert" className="flex items-start gap-2 rounded-lg border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-300"><AlertCircle className="mt-0.5 size-4 shrink-0" />{err}</p>}
       </div>
 
+      <div className="fixed inset-x-0 bottom-0 z-30 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border bg-background/95 px-4 py-3 backdrop-blur sm:static sm:z-auto sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={translate} onChange={(e) => setTranslate(e.target.checked)} />Translate to English</label>
+        <label className="flex items-center gap-2 text-sm" title="Adds the recording and its transcript to Data sources so you can chat about it"><input type="checkbox" className="size-4 accent-[var(--color-primary)]" checked={save} onChange={(e) => setSave(e.target.checked)} />Save to my library</label>
+        <span className="hidden flex-1 sm:block" />
+        <Button onClick={() => analyse()} disabled={!ready} className="w-full gap-2 sm:w-auto"><AudioLines className="size-4" />{ready ? 'Analyse voice' : 'Add a voice to start'}</Button>
+      </div>
       {job && (() => {
         const secs = Math.max(0, Math.round((now - job.since) / 1000)), p = Math.round(pct)
         const left = pct >= 12 && secs >= 4 ? Math.max(1, Math.round(secs * (100 - pct) / pct)) : null

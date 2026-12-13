@@ -38,6 +38,7 @@ export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report;
   const audio = useRef<HTMLAudioElement>(null)
   const [now, setNow] = useState(0)
   const [err, setErr] = useState('')
+  const [tab, setTab] = useState<'overview' | 'transcript'>('overview')
   const active = useMemo(() => r.segments.findIndex((s) => now >= s.start && now < s.end), [r, now])
   const seek = (t: number) => { const a = audio.current; if (a) { a.currentTime = t; void a.play().catch(() => {}) } else setNow(t) }
   const native = r.language !== 'en'
@@ -82,9 +83,13 @@ export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report;
         <p role="status" className="rounded-xl border border-border bg-card/60 p-3 text-sm text-muted-foreground">Parts of this recording were hard to hear (noise, music, or several voices), so some words may be wrong. Lines marked "unsure" below are the least reliable. The High accuracy switch can help.</p>
       )}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{tiles.map(([k, v]) => <div key={k} className="rounded-xl border border-border bg-card/60 p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="text-sm font-semibold">{v}</p></div>)}</div>
+      <div className="sticky top-0 z-20 -mx-1 flex gap-1 rounded-xl border border-border bg-background/90 p-1 backdrop-blur" role="tablist" aria-label="Report sections">
+        {([['overview', 'Overview'], ['transcript', `Transcript (${r.segments.length})`]] as const).map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={cn('flex-1 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-primary', tab === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}>{label}</button>)}
+      </div>
 
-      <div className="glass space-y-3 rounded-2xl border border-border p-5">
+      {tab === 'overview' && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">{tiles.map(([k, v]) => <div key={k} className="rounded-xl border border-border bg-card/60 p-3"><p className="text-xs text-muted-foreground">{k}</p><p className="text-sm font-semibold">{v}</p></div>)}</div>}
+
+      {tab === 'overview' && <div className="glass space-y-3 rounded-2xl border border-border p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">How the voice moves</h3>
           <span className="flex items-center gap-3 text-xs text-muted-foreground"><span className="flex items-center gap-1"><i className="inline-block h-0.5 w-5 bg-[#8b7bff]" />energy</span><span className="flex items-center gap-1"><i className="inline-block h-0.5 w-5 border-t-2 border-dashed border-[#22d3ee]" />pleasantness</span></span></div>
         {audioUrl && <audio ref={audio} src={audioUrl} controls onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)} className="w-full" />}
@@ -103,9 +108,9 @@ export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report;
             <ul className="mt-1 space-y-1 text-muted-foreground">{r.mismatches.map((m) => <li key={m.index}><button type="button" onClick={() => seek(r.segments[m.index].start)} className="mr-1 font-mono text-amber-300 underline-offset-2 hover:underline">{m.time}</button>the words are {m.words}, the voice sounds {m.tone}: <i>{m.text}</i></li>)}</ul>
           </div>
         )}
-      </div>
+      </div>}
 
-      {(r.summary || r.key_points.length > 0 || r.action_items.length > 0) && (
+      {tab === 'overview' && (r.summary || r.key_points.length > 0 || r.action_items.length > 0) && (
         <div className="glass rounded-2xl border border-border p-5">
           <h3 className="mb-2 flex items-center gap-2 font-semibold"><FileText className="size-4 text-accent" />What was said</h3>
           {r.summary && <p className="text-sm">{r.summary}</p>}
@@ -117,7 +122,7 @@ export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report;
         </div>
       )}
 
-      <div className="glass rounded-2xl border border-border p-5">
+      {tab === 'transcript' && <div className="glass rounded-2xl border border-border p-4 sm:p-5">
         <h3 className="mb-3 font-semibold">Transcript{native ? ` in ${r.language_name}, with English` : ''}</h3>
         <ol className="space-y-2">
           {r.segments.map((s, i) => (
@@ -133,7 +138,7 @@ export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report;
           ))}
         </ol>
         <p className="mt-3 text-xs text-muted-foreground">{r.note}</p>
-      </div>
+      </div>}
     </div>
   )
 }
