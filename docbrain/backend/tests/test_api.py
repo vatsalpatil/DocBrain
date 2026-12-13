@@ -1237,3 +1237,19 @@ def test_native_sentiment_with_negation_on_a_labelled_set():
     for t, want in S:
         sc = sentiment.native_score(t)
         assert (1 if sc > 0.25 else -1 if sc < -0.25 else 0) == want, (t, sc)
+
+
+def test_youtube_link_rules(client, monkeypatch):
+    from app import ytvideo
+    # only YouTube addresses
+    r = client.post("/api/voice/url-info", data={"url": "https://example.com/watch?v=abc"})
+    assert r.status_code == 422 and "YouTube" in r.json()["detail"]
+    # a short video is accepted, a long one is refused and never downloaded
+    monkeypatch.setattr(ytvideo, "info", lambda u: {"title": "t", "duration": 120.0, "ok": True, "limit": 300, "message": ""})
+    assert client.post("/api/voice/url-info", data={"url": "https://youtu.be/abc"}).json()["ok"] is True
+    called = []
+    monkeypatch.setattr(ytvideo, "_ydl", lambda o: called.append(o))
+    monkeypatch.setattr(ytvideo, "info", lambda u: {"title": "t", "duration": 301.0, "ok": False, "limit": 300, "message": "This video is 5:01 long."})
+    r = client.post("/api/voice/jobs", data={"url": "https://youtu.be/abc", "language": "en"})
+    assert r.status_code == 422 and "5:01" in r.json()["detail"] and not called
+    assert ytvideo.fmt(300) == "5:00"

@@ -1,6 +1,6 @@
-import { AlertCircle, AudioLines, CheckCircle2, FileAudio, Library, Loader2, Mic, Square, Upload } from 'lucide-react'
+import { AlertCircle, AudioLines, CheckCircle2, FileAudio, Link2, Library, Loader2, Mic, Square, Upload } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getDocVoice, getVoiceJob, startVoiceJob, warmupVoice, type Doc, type VoiceJob, type VoiceReport as Report } from '@/api'
+import { getDocVoice, getVoiceJob, startVoiceJob, videoInfo, warmupVoice, type VideoInfo, type Doc, type VoiceJob, type VoiceReport as Report } from '@/api'
 import { VoiceReport } from '@/components/VoiceReport'
 import { Waveform } from '@/components/Waveform'
 import { Button } from '@/components/ui/button'
@@ -48,6 +48,16 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
   const [report, setReport] = useState<Report | null>(null)
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [err, setErr] = useState('')
+  const [link, setLink] = useState('')
+  const [vid, setVid] = useState<{ state: 'idle' | 'checking' | 'ok' | 'bad'; info?: VideoInfo; msg?: string }>({ state: 'idle' })
+  useEffect(() => {                                   // check the link as soon as it is pasted: title and length, and whether it is short enough
+    const u = link.trim()
+    if (!u) { setVid({ state: 'idle' }); return }
+    setVid({ state: 'checking' })
+    let live = true
+    const t = window.setTimeout(() => { videoInfo(u).then((i) => live && setVid(i.ok ? { state: 'ok', info: i } : { state: 'bad', info: i, msg: i.message })).catch((e) => live && setVid({ state: 'bad', msg: (e as Error).message })) }, 600)
+    return () => { live = false; window.clearTimeout(t) }
+  }, [link])
   // recording
   const [rec, setRec] = useState(false)
   const [secs, setSecs] = useState(0)
@@ -84,15 +94,16 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
   function pick(files: FileList | null) {
     const f = files?.[0]; if (!f) return
     if (!AV.has(f.name.split('.').pop()?.toLowerCase() ?? '')) return setErr('Please choose an audio or video file (mp3, wav, m4a, webm, mp4...).')
-    setErr(''); setBlob({ b: f, name: f.name }); setDocId(''); setReport(null)
+    setErr(''); setBlob({ b: f, name: f.name }); setDocId(''); setLink(''); setReport(null)
   }
 
+  const useLink = link.trim() !== '' && docId === '' && !blob
   async function analyse(forceLang?: string) {
     setErr(''); setReport(null)
     try {
-      const url = docId !== '' ? `/api/documents/${docId}/file` : blob ? URL.createObjectURL(blob.b) : null
+      const url = docId !== '' ? `/api/documents/${docId}/file` : useLink ? null : blob ? URL.createObjectURL(blob.b) : null
       setAudioUrl(url)
-      const { job_id } = await startVoiceJob({ file: docId === '' ? blob?.b : undefined, fileName: blob?.name, docId: docId === '' ? undefined : docId, language: forceLang ?? lang, accuracy: level, translate, save })
+      const { job_id } = await startVoiceJob({ url: useLink ? link.trim() : undefined, file: docId === '' && !useLink ? blob?.b : undefined, fileName: blob?.name, docId: docId === '' ? undefined : docId, language: forceLang ?? lang, accuracy: level, translate, save })
       setJob({ id: job_id, progress: 0, stage: 'Starting', since: Date.now() }); setPct(0)
     } catch (e) { setErr((e as Error).message) }
   }
@@ -135,7 +146,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
     return () => cancelAnimationFrame(raf)
   }, [job?.id, job?.progress]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const ready = !rec && !job && (blob || docId !== '')
+  const ready = !rec && !job && (blob || docId !== '' || (useLink && vid.state === 'ok'))
   const chosen = docId !== '' ? media.find((d) => d.id === docId)?.name : blob?.name
   return (
     <div className="mx-auto max-w-5xl space-y-5 pb-28 sm:pb-10">
@@ -177,6 +188,13 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
                 {media.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
               </select>
             </div>
+          </div>
+          <div className="mt-3 rounded-xl border border-border bg-card/50 p-4">
+            <label htmlFor="vl-yt" className="mb-2 flex items-center gap-2 text-sm font-medium"><Link2 className="size-4 text-accent" />Or paste a YouTube link <span className="text-xs font-normal text-muted-foreground">videos up to 5 minutes</span></label>
+            <input id="vl-yt" type="url" inputMode="url" value={link} onChange={(e) => { setLink(e.target.value); if (e.target.value) { setBlob(null); setDocId(''); setReport(null) } }} disabled={rec || !!job} placeholder="https://www.youtube.com/watch?v=…" className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-primary" />
+            {vid.state === 'checking' && <p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground" role="status"><Loader2 className="size-3.5 animate-spin" />Checking the video…</p>}
+            {vid.state === 'ok' && vid.info && <p className="mt-2 flex items-center gap-2 text-sm" role="status"><CheckCircle2 className="size-4 shrink-0 text-emerald-400" /><span className="min-w-0 flex-1 truncate"><b>{vid.info.title}</b></span><span className="shrink-0 font-mono text-xs text-muted-foreground">{mmss(vid.info.duration)}</span></p>}
+            {vid.state === 'bad' && <p className="mt-2 flex items-start gap-2 text-sm text-red-300" role="alert"><AlertCircle className="mt-0.5 size-4 shrink-0" />{vid.msg}</p>}
           </div>
           {chosen && !rec && (
             <p className="mt-3 flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-sm" role="status"><CheckCircle2 className="size-4 shrink-0 text-primary" /><span className="min-w-0 flex-1 truncate">Ready: <b>{chosen}</b></span>{blob && <span className="shrink-0 text-xs text-muted-foreground">{(blob.b.size / 1e6).toFixed(1)} MB</span>}</p>

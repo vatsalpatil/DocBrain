@@ -177,13 +177,17 @@ export type VoiceJob = {
   status: 'running' | 'done' | 'error'; progress: number; stage: string; error?: string; report?: VoiceReport; name?: string; elapsed?: number; duration?: number; model?: string
   partial?: { start: number; end: number; text: string }[]; model_status?: { stage?: string; progress?: number; mb?: number; total_mb?: number; model?: string }
 }
-export const startVoiceJob = (body: { file?: Blob; fileName?: string; docId?: number; language: string; accuracy: string; translate: boolean; save: boolean }) => {
+export const startVoiceJob = (body: { url?: string; file?: Blob; fileName?: string; docId?: number; language: string; accuracy: string; translate: boolean; save: boolean }) => {
   const f = new FormData()
   if (body.file) f.append('file', body.file, body.fileName ?? 'recording.webm')
   if (body.docId != null) f.append('doc_id', String(body.docId))
+  if (body.url) f.append('url', body.url)
   f.append('language', body.language); f.append('accuracy', body.accuracy); f.append('translate', String(body.translate)); f.append('save', String(body.save))
   return fetch('/api/voice/jobs', { method: 'POST', body: f }).then(j<{ job_id: string }>)
 }
+export type VideoInfo = { title: string; duration: number; ok: boolean; limit: number; message: string }
+/** Title and length of a YouTube video (not downloaded); ok is false when it is longer than the limit. */
+export const videoInfo = (url: string) => { const f = new FormData(); f.append('url', url); return fetch('/api/voice/url-info', { method: 'POST', body: f }).then(j<VideoInfo>) }
 export const getVoiceJob = (id: string) => fetch(`/api/voice/jobs/${id}`).then(j<VoiceJob>)
 export const getDocVoice = (id: number) => fetch(`/api/documents/${id}/voice`).then(j<VoiceReport>)
 /** Start loading (and the first time, downloading) the speech model while the person is still choosing options. */
