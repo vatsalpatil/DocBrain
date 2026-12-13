@@ -152,7 +152,9 @@ def emotion_of(arousal: float, valence: float, text: float = 0.0) -> tuple[str, 
     """Label and confidence from arousal (energy), valence (pleasantness) and the sentiment of the words (-1..1).
     Loud, fast and unpleasant = Angry (Tense when milder); loud and pleasant = Excited; a quiet voice is Calm unless the WORDS are negative: then Sad when very quiet, Negative otherwise.
     The pitch-based pleasantness alone is too weak to call anyone sad."""
-    if arousal > 0.3:
+    if arousal > 0.3 and text <= -0.4:
+        label = "Angry" if arousal > 0.45 else "Tense"        # loud with clearly negative words is never 'Excited', whatever the pitch says
+    elif arousal > 0.3:
         label = "Excited" if valence > 0.12 else ("Angry" if arousal > 0.45 and valence < -0.2 else "Tense") if valence < -0.12 else "Excited"
     elif text <= -0.4:
         label = "Sad" if arousal < -0.4 else "Negative"
@@ -453,7 +455,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     for si, s in enumerate(segs):
         ws = [w for w in wins if w["seg"] == si]
         ts = s["text_sentiment"]
-        blend = lambda va: float(np.clip(0.55 * ts + 0.45 * va, -1, 1)) if abs(ts) > 0.02 else float(np.clip(0.75 * va, -1, 1))
+        blend = lambda va: float(np.clip(0.55 * ts + 0.45 * va, -1, 1)) if abs(ts) > 0.02 else float(np.clip(0.5 * va, -1, 1))
         for w in ws:
             w["valence"] = blend(w["tone_valence"]); w["label"] = emotion_of(w["arousal"], w["valence"], ts)[0]
         ar = float(np.mean([w["arousal"] for w in ws])); va = float(np.mean([w["tone_valence"] for w in ws]))
