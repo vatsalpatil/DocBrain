@@ -135,11 +135,11 @@ def tone_scores(f: dict, allf: list[dict]) -> tuple[float, float]:
     pool = lambda k: [a[k] for a in allf]
     abs_en = float(np.clip((f["rms_db"] + 19) / 8, -1, 1))
     abs_var = float(np.clip(((f["f0_std_st"] if f["f0_std_st"] is not None else 3.8) - 3.8) / 2.5, -1, 1))
-    abs_rate = float(np.clip((f["rate"] - 2.3) / 1.0, -1, 1))
+    abs_rate = float(np.clip((f["rate"] - 3.0) / 1.4, -1, 1))        # Hindi, Gujarati and Marathi are spoken at about 3 words a second; English at about 2.3
     arousal_abs = 0.4 * abs_en + 0.2 * abs_var + 0.4 * abs_rate
     many = len(allf) >= 4
     if not many:
-        return float(np.clip(arousal_abs, -1, 1)), 0.0
+        return float(np.clip(0.6 * arousal_abs, -1, 1)), 0.0       # too little speech to compare with the speaker's own average: stay close to neutral
     z_en, z_f0, z_var, z_rate, z_cen = (_z(f["rms_db"], pool("rms_db")), _z(f["f0_mean"], pool("f0_mean")), _z(f["f0_std_st"], pool("f0_std_st")),
                                         _z(f["rate"], pool("rate")), _z(f["centroid"], pool("centroid")))
     arousal_rel = (0.36 * z_en + 0.22 * z_f0 + 0.18 * z_var + 0.24 * z_rate) / 1.5
@@ -148,15 +148,18 @@ def tone_scores(f: dict, allf: list[dict]) -> tuple[float, float]:
     return float(np.clip(arousal, -1, 1)), float(np.clip(valence, -1, 1))
 
 
-def emotion_of(arousal: float, valence: float) -> tuple[str, float]:
-    """Label and confidence from arousal (energy) and valence (pleasantness).
-    Loud, fast and unpleasant = Angry (Tense when milder); loud and pleasant = Excited; quiet and unpleasant = Sad; quiet otherwise = Calm."""
+def emotion_of(arousal: float, valence: float, text: float = 0.0) -> tuple[str, float]:
+    """Label and confidence from arousal (energy), valence (pleasantness) and the sentiment of the words (-1..1).
+    Loud, fast and unpleasant = Angry (Tense when milder); loud and pleasant = Excited; a quiet voice is Calm unless the WORDS are negative: then Sad when very quiet, Negative otherwise.
+    The pitch-based pleasantness alone is too weak to call anyone sad."""
     if arousal > 0.3:
         label = "Excited" if valence > 0.12 else ("Angry" if arousal > 0.45 and valence < -0.2 else "Tense") if valence < -0.12 else "Excited"
+    elif text <= -0.4:
+        label = "Sad" if arousal < -0.4 else "Negative"
     elif arousal < -0.28:
-        label = "Sad" if valence < -0.28 else "Calm"       # a low voice is calm unless the words are clearly sad
+        label = "Sad" if (valence < -0.28 and text <= -0.15) else "Calm"
     else:
-        label = "Positive" if valence > 0.3 else "Negative" if valence < -0.3 else "Neutral"
+        label = "Positive" if (valence > 0.3 or text >= 0.4) else "Negative" if valence < -0.3 else "Neutral"
     return label, round(float(min(0.9, 0.45 + 0.45 * math.hypot(arousal, valence) / 1.2)), 2)      # never claims more than 90 percent: tone from audio is an estimate
 
 
@@ -452,14 +455,14 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         ts = s["text_sentiment"]
         blend = lambda va: float(np.clip(0.55 * ts + 0.45 * va, -1, 1)) if abs(ts) > 0.02 else float(np.clip(0.75 * va, -1, 1))
         for w in ws:
-            w["valence"] = blend(w["tone_valence"]); w["label"] = emotion_of(w["arousal"], w["valence"])[0]
+            w["valence"] = blend(w["tone_valence"]); w["label"] = emotion_of(w["arousal"], w["valence"], ts)[0]
         ar = float(np.mean([w["arousal"] for w in ws])); va = float(np.mean([w["tone_valence"] for w in ws]))
         val = blend(va)
         share: dict[str, float] = {}
         for w in ws:
             share[w["label"]] = share.get(w["label"], 0.0) + (w["end"] - w["start"])
         label = max(share, key=share.get)            # the feeling that lasts longest in this sentence
-        _, conf = emotion_of(ar, val)
+        _, conf = emotion_of(ar, val, ts)
         s.update(features=feats[si], arousal=round(ar, 2), valence_tone=round(va, 2), valence=round(val, 2), emotion=label, confidence=conf, emoji=EMOTIONS[label])
     # smooth the window labels (a single odd window should not flip the story), then list the changes of feeling in order
     labs = [w["label"] for w in wins]
@@ -471,6 +474,27 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
             arc[-1]["end"] = round(w["end"], 2)
         else:
             arc.append({"emotion": L, "emoji": EMOTIONS[L], "start": round(w["start"], 2), "end": round(w["end"], 2)})
+    # a feeling that lasts under 3 seconds is noise, not a change: fold it into the one before (or after, at the start)
+    changed = True
+    while changed and len(arc) > 1:
+        changed = False
+        for i, a_ in enumerate(arc):
+            if a_["end"] - a_["start"] < 3.0 and len(arc) > 1:
+                j = i - 1 if i > 0 else 1
+                arc[j]["start"], arc[j]["end"] = min(arc[j]["start"], a_["start"]), max(arc[j]["end"], a_["end"])
+                arc.pop(i); changed = True
+                break
+        merged: list[dict] = []
+        for a_ in arc:
+            if merged and merged[-1]["emotion"] == a_["emotion"]:
+                merged[-1]["end"] = a_["end"]
+            else:
+                merged.append(a_)
+        arc = merged
+    for w in wins:
+        for a_ in arc:
+            if a_["start"] - 0.01 <= w["start"] < a_["end"] - 0.01:
+                w["emotion"] = a_["emotion"]; break
     timeline = [{"start": round(w["start"], 2), "end": round(w["end"], 2), "arousal": round(w["arousal"], 2), "valence": round(w["valence"], 2), "emotion": w["emotion"]} for w in wins]
 
     # tone versus words: the voice says one thing, the words another
@@ -502,7 +526,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     wpm = round(60 * sum(n_words) / max(speech, 0.1))
     mean_val = float(np.mean([s["valence"] for s in segs]))
     mean_ar = float(np.mean([s["arousal"] for s in segs]))
-    overall, oconf = emotion_of(mean_ar, mean_val)
+    overall, oconf = emotion_of(mean_ar, mean_val, float(np.average([x["text_sentiment"] for x in segs], weights=[max(0.3, x["end"] - x["start"]) for x in segs])))
     # sentiment of the WORDS over the whole recording: duration-weighted, with "mixed" when both good and bad parts take a real share of the time
     wts = [max(0.3, x["end"] - x["start"]) for x in segs]
     words_score = round(float(np.average([x["text_sentiment"] for x in segs], weights=wts)), 2)
