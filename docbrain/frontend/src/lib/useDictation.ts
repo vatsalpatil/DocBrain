@@ -22,7 +22,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const [error, setError] = useState('')
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
   const cb = useRef(onText); cb.current = onText
-  const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; inflight_n: number; lang: string; langVotes: Record<string, number>; committed: string; interim: string; finalSeq: number; endSegment?: () => Promise<void>; restarts: number; muted: boolean; engine: string | null }>({ chunks: [], timers: [], running: false, inflight: false, inflight_n: 0, lang: '', langVotes: {}, committed: '', interim: '', finalSeq: 0, restarts: 0, muted: false, engine: null })
+  const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; inflight_n: number; lang: string; langVotes: Record<string, number>; committed: string; interim: string; finalSeq: number; endSegment?: () => Promise<void>; restarts: number; muted: boolean; engine: string | null; t0?: number; peak?: number }>({ chunks: [], timers: [], running: false, inflight: false, inflight_n: 0, lang: '', langVotes: {}, committed: '', interim: '', finalSeq: 0, restarts: 0, muted: false, engine: null })
 
   const cleanup = useCallback(() => {
     const x = s.current
@@ -39,7 +39,9 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     if (!x.stream) return
     x.engine = 'whisper'; setEngine('whisper'); void warmupSTT()      // loads the models now, while you speak
     x.chunks = []
-    const mr = new MediaRecorder(x.stream)
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => MediaRecorder.isTypeSupported?.(m))
+    const mr = new MediaRecorder(x.stream, mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : undefined)
+    x.t0 = Date.now(); x.peak = 0
     x.mr = mr
     mr.ondataavailable = (e) => e.data.size && x.chunks.push(e.data)
     mr.start(500)
@@ -78,13 +80,22 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     const x = s.current
     if (x.running) return
     setError('')
-    if (!navigator.mediaDevices?.getUserMedia) return setError('This browser cannot record audio.')
-    try { x.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }) }
-    catch { return setError('Microphone unavailable or permission denied.') }
+    if (!navigator.mediaDevices?.getUserMedia) return setError(window.isSecureContext ? 'This browser cannot record audio.' : 'Recording needs a secure (https) address.')
+    try { x.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }) }
+    catch (e) {
+      const n = (e as DOMException).name
+      return setError(n === 'NotAllowedError' || n === 'SecurityError' ? 'The browser blocked the microphone. Click the lock icon next to the address, allow Microphone, then try again.'
+        : n === 'NotFoundError' ? 'No microphone was found. Plug one in, then try again.'
+        : n === 'NotReadableError' ? 'The microphone is being used by another app. Close it and try again.'
+        : 'Microphone unavailable.')
+    }
+    x.stream.getAudioTracks()[0]?.addEventListener('ended', () => { setError('The microphone was disconnected.'); void stopRef.current() })
     x.running = true; x.muted = false; x.restarts = 0
     try {
-      const ctx = new AudioContext(); const an = ctx.createAnalyser(); an.fftSize = 128; an.smoothingTimeConstant = 0.75
+      const ctx = new AudioContext(); void ctx.resume().catch(() => {}); const an = ctx.createAnalyser(); an.fftSize = 128; an.smoothingTimeConstant = 0.75
       ctx.createMediaStreamSource(x.stream).connect(an); x.ctx = ctx; setAnalyser(an)
+      const buf = new Uint8Array(an.fftSize)
+      x.timers.push(window.setInterval(() => { an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); x.peak = Math.max(x.peak ?? 0, m) }, 150))
     } catch { /* animation only: dictation still works */ }
     setPhase('listening'); setSeconds(0)
     x.timers.push(window.setInterval(() => setSeconds((v) => { if (v + 1 >= MAX_SECONDS) stopRef.current(); return v + 1 }), 1000))
@@ -105,8 +116,11 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
       await new Promise<void>((res) => { x.mr!.onstop = () => res(); x.mr!.stop() })
       const t = window.setInterval(() => setSeconds((v) => v + 1), 1000); x.timers.push(t)
       try {
-        const { text } = await transcribe(new Blob(x.chunks, { type: mime }), langRef.current, true)
+        if (Date.now() - (x.t0 ?? 0) < 700) throw new Error('That was too short. Hold on a little longer while you speak.')
+        const { text, silent } = await transcribe(new Blob(x.chunks, { type: mime }), langRef.current, true)
         if (!x.muted && text) cb.current(text.trim())
+        else if (!x.muted && (silent || (x.peak ?? 0) <= 3)) setError('No sound was picked up. Check that your microphone is not muted, then try again.')
+        else if (!x.muted) setError('No words were recognised. Speak a little closer to the microphone and try again.')
       } catch (e) { if (!x.muted) setError((e as Error).message) }
     }
     cleanup()

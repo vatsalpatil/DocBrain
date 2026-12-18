@@ -692,18 +692,29 @@ def transcribe(file: UploadFile = File(...), language: str | None = None, final:
         raise HTTPException(413, f"Recording too large (limit {MAX_MB} MB)")
     with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as t:
         t.write(data)
+    wav = None
     try:
         lang = language if language and language.isalpha() and len(language) <= 3 else None
+        src = t.name
+        try:                                                  # quiet microphones and hum: give the model a cleaned copy (if that fails, use the original)
+            wav, q = voice.conditioned_copy(t.name); src = wav
+            if q["silent"]:
+                return {"text": "", "language": lang or "", "silent": True}
+        except Exception:
+            pass
         if lang and not auto:
-            text = live_stt.transcribe(t.name, language=lang, final=final).strip()
+            text = live_stt.transcribe(src, language=lang, final=final).strip()
             return {"text": voice.fix_script(text, lang), "language": lang}
-        text, found = live_stt.transcribe_auto(t.name, final=final)       # language not chosen: it is found from the audio, and the client keeps it for the next sentences
+        text, found = live_stt.transcribe_auto(src, final=final)       # language not chosen: it is found from the audio, and the client keeps it for the next sentences
         text = text.strip()
         return {"text": voice.fix_script(text, found), "language": found}
     except Exception as e:
         raise HTTPException(422, f"Could not read the recording: {e}")
     finally:
         os.unlink(t.name)
+        if wav:
+            try: os.unlink(wav)
+            except OSError: pass
 
 
 import mimetypes

@@ -1251,3 +1251,20 @@ def test_chat_history_is_shared_on_the_server(client):
     assert [c["id"] for c in client.get("/api/chats").json()] == ["a1"]
     client.delete("/api/chats")
     assert client.get("/api/chats").json() == []
+
+
+def test_mic_recording_is_conditioned_for_speech_model():
+    import numpy as np
+    from app import voice
+    t = np.arange(16000 * 3) / 16000
+    speech = (np.sin(2 * np.pi * 220 * t) * (np.sin(2 * np.pi * 3 * t) > -0.2)).astype(np.float32)
+    quiet = speech * 0.01                                    # a weak microphone
+    hum = (np.sin(2 * np.pi * 30 * t) * 0.2).astype(np.float32)
+    out, q = voice.condition(quiet + hum * 0.05)
+    assert q["too_quiet"] and q["gain_db"] > 10 and np.abs(out).max() <= 0.96
+    loud, q2 = voice.condition(speech * 0.5)
+    assert q2["gain_db"] == 0 or q2["gain_db"] < 12 and not q2["too_quiet"]
+    _, q3 = voice.condition(np.zeros(16000 * 2, dtype=np.float32) + 1e-4)
+    assert q3["silent"]
+    clipped, q4 = voice.condition(np.clip(speech * 3, -1, 1))
+    assert q4["clipped_pct"] > 1

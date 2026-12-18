@@ -79,6 +79,13 @@ export function VoiceReport({ r, audioUrl, onAskDoc, onReanalyse }: { r: Report;
           <div className="mt-2 flex flex-wrap gap-2">{['gu', 'hi', 'mr', 'en'].filter((l) => l !== r.language).map((l) => <button key={l} type="button" onClick={() => onReanalyse(l)} className="rounded-full border border-amber-500/50 px-3 py-1 text-xs font-medium hover:bg-amber-500/20">{LANG_LABEL[l]}{l === r.language_runner_up ? ' (next most likely)' : ''}</button>)}</div>
         </div>
       )}
+      {r.audio_quality && (r.audio_quality.too_quiet || r.audio_quality.noisy || r.audio_quality.clipped_pct > 1) && (
+        <p role="status" className="rounded-xl border border-border bg-card/60 p-3 text-sm text-muted-foreground">
+          {r.audio_quality.clipped_pct > 1 ? 'The recording is too loud and distorts (the microphone is overloaded): move a little further from it or lower its input volume. ' : ''}
+          {r.audio_quality.too_quiet ? 'The recording is very quiet, so it was raised before listening. Speaking closer to the microphone gives a better result. ' : ''}
+          {r.audio_quality.noisy ? 'There is a lot of background noise compared with the voice. A quieter room or a closer microphone helps.' : ''}
+        </p>
+      )}
       {r.recording_quality_warning && (
         <p role="status" className="rounded-xl border border-border bg-card/60 p-3 text-sm text-muted-foreground">Parts of this recording were hard to hear (noise, music, or several voices), so some words may be wrong. Lines marked "unsure" below are the least reliable. The High accuracy switch can help.</p>
       )}

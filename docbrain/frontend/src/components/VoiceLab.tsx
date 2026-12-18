@@ -63,22 +63,63 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
   useEffect(() => () => { window.clearInterval(timer.current); stream.current?.getTracks().forEach((t) => t.stop()); void ctx.current?.close().catch(() => {}) }, [])
 
   const stopRec = useCallback(() => { window.clearInterval(timer.current); if (mr.current && mr.current.state !== 'inactive') mr.current.stop() }, [])
+  const peak = useRef(0)
+  const [mics, setMics] = useState<{ id: string; label: string }[]>([])
+  const [micId, setMicId] = useState(() => localStorage.getItem('docbrain.micId') ?? '')
+  const [quiet, setQuiet] = useState(false)               // true while nothing audible reaches the microphone
+  const listMics = useCallback(async () => {
+    try { const d = (await navigator.mediaDevices.enumerateDevices()).filter((x) => x.kind === 'audioinput' && x.deviceId); setMics(d.map((x, i) => ({ id: x.deviceId, label: x.label || `Microphone ${i + 1}` }))) } catch { /* no list: the default microphone is used */ }
+  }, [])
+  useEffect(() => { void listMics(); navigator.mediaDevices?.addEventListener?.('devicechange', listMics); return () => navigator.mediaDevices?.removeEventListener?.('devicechange', listMics) }, [listMics])
+  // warn while recording if the microphone hears nothing (muted, wrong device)
+  useEffect(() => {
+    if (!rec || !analyser) { setQuiet(false); return }
+    const buf = new Uint8Array(analyser.fftSize); let since = performance.now()
+    const t = window.setInterval(() => {
+      analyser.getByteTimeDomainData(buf)
+      let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128))
+      if (m > 3) { peak.current = Math.max(peak.current, m); since = performance.now() }
+      setQuiet(performance.now() - since > 3000)
+    }, 250)
+    return () => window.clearInterval(t)
+  }, [rec, analyser])
+
   async function startRec() {
     setErr('')
+    if (rec || mr.current?.state === 'recording') return
+    if (!navigator.mediaDevices?.getUserMedia) return setErr(window.isSecureContext ? 'This browser cannot record audio. You can upload a recording instead.' : 'Recording needs a secure (https) address. You can upload a recording instead.')
+    let s: MediaStream
     try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })      // no automatic volume levelling: it would flatten loud and quiet speech to the same level, and the tone of voice is measured from how loud and lively it is
-      stream.current = s; chunks.current = []
-      const c = new AudioContext(); ctx.current = c; const an = c.createAnalyser(); an.fftSize = 128; c.createMediaStreamSource(s).connect(an); setAnalyser(an)
-      const r = new MediaRecorder(s); mr.current = r
-      r.ondataavailable = (e) => e.data.size && chunks.current.push(e.data)
-      r.onstop = () => {
-        s.getTracks().forEach((t) => t.stop()); void c.close().catch(() => {}); setAnalyser(null); setRec(false)
-        const b = new Blob(chunks.current, { type: r.mimeType || 'audio/webm' })
-        setBlob({ b, name: `${stamp()}.${b.type.includes('mp4') ? 'mp4' : b.type.includes('ogg') ? 'ogg' : 'webm'}` }); setDocId('')
-      }
-      r.start(500); setRec(true); setSecs(0); setBlob(null); setReport(null)
-      timer.current = window.setInterval(() => setSecs((v) => { if (v + 1 >= 600) stopRec(); return v + 1 }), 1000)
-    } catch { setErr('Microphone unavailable or permission denied. You can upload a recording instead.') }
+      // no automatic volume levelling: it would flatten loud and quiet speech to the same level, and the tone of voice is measured from how loud and lively it is
+      const audio: MediaTrackConstraints = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 }
+      try { s = await navigator.mediaDevices.getUserMedia({ audio: micId ? { ...audio, deviceId: { exact: micId } } : audio }) }
+      catch (e) { if (micId && (e as DOMException).name === 'OverconstrainedError') { setMicId(''); s = await navigator.mediaDevices.getUserMedia({ audio }) } else throw e }
+    } catch (e) {
+      const n = (e as DOMException).name
+      return setErr(n === 'NotAllowedError' || n === 'SecurityError' ? 'The browser blocked the microphone. Click the lock icon next to the address, allow Microphone, then try again.'
+        : n === 'NotFoundError' ? 'No microphone was found. Plug one in or choose another, then try again.'
+        : n === 'NotReadableError' ? 'The microphone is being used by another app. Close it (for example a call or meeting) and try again.'
+        : 'The microphone could not start. You can upload a recording instead.')
+    }
+    void listMics()
+    stream.current = s; chunks.current = []; peak.current = 0
+    const c = new AudioContext(); ctx.current = c; void c.resume().catch(() => {})
+    const an = c.createAnalyser(); an.fftSize = 512; c.createMediaStreamSource(s).connect(an); setAnalyser(an)
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find((m) => MediaRecorder.isTypeSupported?.(m))
+    const r = new MediaRecorder(s, mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : undefined); mr.current = r
+    const t0 = Date.now()
+    r.ondataavailable = (e) => e.data.size && chunks.current.push(e.data)
+    r.onerror = () => { setErr('The recording stopped because of a microphone error. Please record again.'); window.clearInterval(timer.current) }
+    r.onstop = () => {
+      s.getTracks().forEach((t) => t.stop()); void c.close().catch(() => {}); setAnalyser(null); setRec(false)
+      const b = new Blob(chunks.current, { type: r.mimeType || 'audio/webm' })
+      if (Date.now() - t0 < 800 || b.size < 800) return setErr('That recording was too short. Press Start recording, speak for a few seconds, then press Stop.')
+      if (peak.current <= 3) setErr('No sound was picked up. Check that the right microphone is selected and not muted, then record again. You can still analyse this recording.')
+      setBlob({ b, name: `${stamp()}.${b.type.includes('mp4') ? 'mp4' : b.type.includes('ogg') ? 'ogg' : 'webm'}` }); setDocId('')
+    }
+    s.getAudioTracks()[0]?.addEventListener('ended', () => { setErr('The microphone was disconnected. What was recorded so far is kept.'); stopRec() })
+    r.start(500); setRec(true); setSecs(0); setBlob(null); setReport(null)
+    timer.current = window.setInterval(() => setSecs((v) => { if (v + 1 >= 600) stopRec(); return v + 1 }), 1000)
   }
 
   function pick(files: FileList | null) {
@@ -162,8 +203,11 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
               <p className="mb-3 flex items-center gap-2 text-sm font-medium"><Mic className="size-4 text-accent" />Record now</p>
               {rec ? (
                 <div className="mt-auto space-y-3"><div className="flex items-center gap-3"><span className="relative flex size-2.5"><span className="absolute inline-flex size-full animate-ping rounded-full bg-red-400/70" /><span className="relative inline-flex size-2.5 rounded-full bg-red-500" /></span><Waveform analyser={analyser} bars={26} className="h-8 flex-1" /><span className="font-mono text-sm tabular-nums">{mmss(secs)}</span></div>
+                  {quiet && <p role="status" className="rounded-lg border border-amber-400/40 bg-amber-400/10 px-2.5 py-1.5 text-xs text-amber-200">I cannot hear anything. Check that your microphone is not muted, or choose another one.</p>}
                   <Button onClick={stopRec} variant="outline" className="w-full gap-2"><Square className="size-4 fill-current" />Stop recording</Button></div>
-              ) : <Button onClick={startRec} disabled={!!job} className="mt-auto w-full gap-2"><Mic className="size-4" />Start recording</Button>}
+              ) : <div className="mt-auto space-y-2">
+                {mics.length > 1 && <select value={micId} onChange={(e) => { setMicId(e.target.value); localStorage.setItem('docbrain.micId', e.target.value) }} aria-label="Microphone" className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs focus-visible:outline-2 focus-visible:outline-primary"><option value="">Default microphone</option>{mics.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select>}
+                <Button onClick={startRec} disabled={!!job} className="w-full gap-2"><Mic className="size-4" />Start recording</Button></div>}
             </div>
             <div className="flex flex-col rounded-xl border border-dashed border-border bg-card/50 p-4 transition hover:border-primary/60" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files) }}>
               <p className="mb-3 flex items-center gap-2 text-sm font-medium"><Upload className="size-4 text-accent" />Upload a file</p>

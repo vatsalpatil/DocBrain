@@ -73,6 +73,54 @@ def decode(path: str) -> np.ndarray:
     return np.frombuffer(r.stdout, dtype=np.float32).copy()
 
 
+def condition(x: np.ndarray) -> tuple[np.ndarray, dict]:
+    """Make a microphone recording easier for the speech model, and describe how good it was.
+    Only the copy given to the speech model is changed (hum below 70 Hz removed, quiet speech raised to a normal level, never clipped);
+    the tone of voice is still measured on the untouched samples, because loudness is part of the tone."""
+    info = {"level_db": -90.0, "gain_db": 0.0, "clipped_pct": 0.0, "too_quiet": False, "silent": False, "noisy": False}
+    if len(x) < 1600:
+        return x, info
+    peak = float(np.abs(x).max())
+    info["clipped_pct"] = round(float((np.abs(x) >= 0.985).mean()) * 100, 2)
+    if peak < 0.002:                                   # nothing but electrical hiss: the microphone captured no sound at all
+        info["silent"] = True
+        return x, info
+    y = x - float(x.mean())
+    # a gentle high-pass (about 70 Hz): removes desk thumps, fan rumble and mains hum that confuse the model
+    spec = np.fft.rfft(y); f = np.fft.rfftfreq(len(y), 1 / SR)
+    spec *= np.clip((f - 40) / 40, 0, 1)               # 0 below 40 Hz, full above 80 Hz
+    y = np.fft.irfft(spec, len(y)).astype(np.float32)
+    fr = _frames(y)
+    db = 20 * np.log10(np.sqrt((fr ** 2).mean(axis=1) + 1e-12) + 1e-9)
+    speech = float(np.percentile(db, 90))              # level of the louder stretches = the speech
+    quiet = float(np.percentile(db, 10))               # level of the pauses = the room noise
+    info["level_db"] = round(speech, 1)
+    info["noisy"] = bool(speech - quiet < 12 and speech > -45)      # speech barely above the background
+    info["too_quiet"] = speech < -42
+    gain = float(np.clip(-20 - speech, 0, 30))         # lift speech to about -20 dB, at most 30 dB
+    ypk = float(np.abs(y).max()) + 1e-9
+    gain = min(gain, 20 * math.log10(0.95 / ypk))     # never past full scale
+    gain = max(0.0, gain)
+    info["gain_db"] = round(gain, 1)
+    return (y * (10 ** (gain / 20))).astype(np.float32), info
+
+
+def write_wav(x: np.ndarray, path: str) -> None:
+    import wave
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR)
+        w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
+
+
+def conditioned_copy(path: str) -> tuple[str, dict]:
+    """Write a conditioned 16 kHz wav of any recording to a temp file and return (its path, quality info). The caller deletes the file."""
+    import tempfile
+    clean, info = condition(decode(path))
+    fd, wav = tempfile.mkstemp(suffix=".wav", prefix="docbrain-asr-"); os.close(fd)
+    write_wav(clean, wav)
+    return wav, info
+
+
 def _frames(x: np.ndarray, size: int = 640, hop: int = 320) -> np.ndarray:
     if len(x) < size:
         x = np.pad(x, (0, size - len(x)))
@@ -354,8 +402,20 @@ def fallback_model(language: str | None, accuracy: str | None) -> str | None:
     return pick_model(language, nxt) if nxt else None
 
 
-def build_report(path: str, name: str, *, language: str | None = None, accuracy: str = "high", translate: bool = True,
-                 progress: Callable[..., None] | None = None) -> dict:
+def build_report(path: str, name: str, **kw) -> dict:
+    tmp: list[str] = []
+    try:
+        return _build_report(path, name, tmp, **kw)
+    finally:
+        for t in tmp:
+            try:
+                os.remove(t)
+            except OSError:
+                pass
+
+
+def _build_report(path: str, name: str, tmp: list, *, language: str | None = None, accuracy: str = "high", translate: bool = True,
+                  progress: Callable[..., None] | None = None) -> dict:
     prog = progress or (lambda *a, **k: None)
     lang_arg = None if language in (None, "", "auto") else language
 
@@ -364,6 +424,13 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
     total = len(samples) / SR
     if total < 0.3:
         raise RuntimeError("That recording is too short.")
+    clean, audio_q = condition(samples)
+    if audio_q["silent"]:
+        raise RuntimeError("The recording is silent: the microphone captured no sound. Check that the right microphone is selected and not muted, then record again.")
+    import tempfile
+    fd, wav = tempfile.mkstemp(suffix=".wav", prefix="docbrain-asr-"); os.close(fd); tmp.append(wav)
+    write_wav(clean, wav)
+    path = wav                                          # the speech model hears the conditioned copy; the tone is measured on `samples`
     prog(0.04, "Preparing the speech models", duration=round(total, 1))
 
     def on_event(m: dict, lo: float, hi: float, what: str):
@@ -549,7 +616,7 @@ def build_report(path: str, name: str, *, language: str | None = None, accuracy:
         "language_chosen_by": "you" if lang_arg else "detection", "language_scores": (detected or {}).get("scores"),
         "language_confident": True if lang_arg else bool((detected or {}).get("confident", True)), "language_runner_up": (detected or {}).get("runner_up"),
         "sentiment_by": who, "unsure_segments": sum(1 for s in segs if s.get("unsure")),
-        "duration": round(total, 1), "model": model, "accuracy_level": level_of(accuracy), "accuracy_lowered": lowered, "translation_engine": engine if non_en else None, "recording_quality_warning": bool(segs and sum(1 for s in segs if s.get("unsure")) / len(segs) > 0.4), "ai_used": who == "ai" or bool(info),
+        "duration": round(total, 1), "model": model, "accuracy_level": level_of(accuracy), "accuracy_lowered": lowered, "translation_engine": engine if non_en else None, "audio_quality": audio_q, "recording_quality_warning": bool(segs and sum(1 for s in segs if s.get("unsure")) / len(segs) > 0.4), "ai_used": who == "ai" or bool(info),
         "overall": {"emotion": overall, "emoji": EMOTIONS[overall], "confidence": oconf, "arousal": round(mean_ar, 2), "valence": round(mean_val, 2),
                     "sentiment": words_sentiment, "sentiment_score": words_score,
                     "energy_trend": "rising" if trend > 0.2 else "falling" if trend < -0.2 else "steady"},
