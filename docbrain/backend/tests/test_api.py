@@ -1237,3 +1237,17 @@ def test_native_sentiment_with_negation_on_a_labelled_set():
     for t, want in S:
         sc = sentiment.native_score(t)
         assert (1 if sc > 0.25 else -1 if sc < -0.25 else 0) == want, (t, sc)
+
+
+def test_chat_history_is_shared_on_the_server(client):
+    assert client.get("/api/chats").json() == []
+    client.put("/api/chats/a1", json={"title": "First", "updated": 1000, "msgs": [{"role": "user", "text": "hi"}]})
+    client.put("/api/chats/a2", json={"title": "Second", "updated": 2000, "msgs": []})
+    got = client.get("/api/chats").json()
+    assert [c["id"] for c in got] == ["a2", "a1"] and got[1]["msgs"][0]["text"] == "hi"
+    client.put("/api/chats/a1", json={"title": "Renamed", "updated": 3000, "msgs": []})
+    assert client.get("/api/chats").json()[0]["title"] == "Renamed"
+    client.delete("/api/chats/a2")
+    assert [c["id"] for c in client.get("/api/chats").json()] == ["a1"]
+    client.delete("/api/chats")
+    assert client.get("/api/chats").json() == []

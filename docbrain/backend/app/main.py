@@ -78,6 +78,36 @@ async def require_password(request: Request, call_next):
     return await call_next(request)
 
 
+class ChatIn(BaseModel):
+    title: str = "New chat"
+    updated: float = 0
+    msgs: list = []
+
+
+@app.get("/api/chats")
+def chats_get():
+    """Conversations are stored here, so every signed-in user sees the same history."""
+    return store.chats_list()
+
+
+@app.put("/api/chats/{cid}")
+def chat_save(cid: str, body: ChatIn):
+    store.chat_put(cid, body.title, body.updated or time.time() * 1000, body.msgs)
+    return {"ok": True}
+
+
+@app.delete("/api/chats/{cid}")
+def chat_remove(cid: str):
+    store.chat_delete(cid)
+    return {"ok": True}
+
+
+@app.delete("/api/chats")
+def chats_clear():
+    store.chat_delete(None)
+    return {"ok": True}
+
+
 def ingest(path: str, name: str, folder_id: int | None = None, text: str | None = None) -> dict:
     kind = os.path.splitext(name)[1].lower().lstrip(".")
     text = text if text is not None else parsers.extract_text(path)

@@ -17,6 +17,7 @@ def conn():
     CREATE VIRTUAL TABLE IF NOT EXISTS chunks USING fts5(text, doc_id UNINDEXED, tokenize='porter unicode61');
     CREATE VIRTUAL TABLE IF NOT EXISTS chunks_vocab USING fts5vocab(chunks, 'row');
     CREATE TABLE IF NOT EXISTS memory(id INTEGER PRIMARY KEY, topic TEXT, fact TEXT, sources TEXT, origin TEXT, created REAL, used INT DEFAULT 0);
+    CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY, title TEXT, updated REAL, json TEXT);
     CREATE TABLE IF NOT EXISTS voice_reports(doc_id INTEGER PRIMARY KEY, created REAL, json TEXT);
     CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts REAL, kind TEXT, detail TEXT, tokens INT DEFAULT 0, ms INT DEFAULT 0);
     CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(text, mem_id UNINDEXED, tokenize='porter unicode61');
@@ -382,3 +383,31 @@ def voice_get(did: int) -> dict | None:
     with conn() as c:
         r = c.execute("SELECT json FROM voice_reports WHERE doc_id=?", (did,)).fetchone()
     return json.loads(r["json"]) if r else None
+
+
+# ---- chat history, kept on the server so everyone who signs in sees the same conversations ----
+def chats_list() -> list[dict]:
+    import json
+    with conn() as c:
+        rows = c.execute("SELECT id, title, updated, json FROM chats ORDER BY updated DESC LIMIT 500").fetchall()
+    out = []
+    for r in rows:
+        try:
+            msgs = json.loads(r["json"])
+        except ValueError:
+            msgs = []
+        out.append({"id": r["id"], "title": r["title"], "updated": r["updated"], "msgs": msgs})
+    return out
+
+
+def chat_put(cid: str, title: str, updated: float, msgs: list):
+    import json
+    with conn() as c:
+        c.execute("INSERT INTO chats(id,title,updated,json) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title, updated=excluded.updated, json=excluded.json",
+                  (cid[:80], title[:200], float(updated), json.dumps(msgs)))
+        c.execute("DELETE FROM chats WHERE id NOT IN (SELECT id FROM chats ORDER BY updated DESC LIMIT 500)")
+
+
+def chat_delete(cid: str | None = None):
+    with conn() as c:
+        c.execute("DELETE FROM chats WHERE id=?", (cid,)) if cid else c.execute("DELETE FROM chats")
