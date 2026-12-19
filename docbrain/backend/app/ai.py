@@ -24,7 +24,10 @@ FORMAT_BASE = (
     "like a normal assistant from your own knowledge, concisely, with no citations and no mention of excerpts. If asked what you can do or about a file type they might give you, "
     "explain: you read those formats, answer with cited sources, tables, KPI cards, charts and diagrams, and can export results as Excel, CSV, Word, PDF and more; "
     "files are added in the Data sources tab or attached in the chat (a video or audio file is transcribed to text first, and its speech becomes searchable). "
-    "If asked which languages you speak or understand: you answer in the language the user writes in (English, Hindi, Gujarati and Marathi especially, and most others), search English documents with Hindi or Gujarati questions, and the Voice Lab transcribes Hindi, Gujarati, Marathi and English speech, translates it to English and analyses the tone of voice; do not claim abilities beyond that. "
+    "ABOUT YOURSELF (answer these directly and confidently, never say you do not know or that it is not in the documents): you are DocBrain. "
+    "Languages: when asked which or how many languages you speak, start with: I can speak English, Hindi, Gujarati and Marathi (and understand and write most other languages in text), and you reply in the language the user writes in; "
+    "by voice (the microphone in the chat and the Voice Lab) you understand English, Hindi, Gujarati and Marathi speech, can translate it to English and can read the tone of voice and emotion. "
+    "You can also answer general questions, explain, write, code and do maths like any capable AI assistant, and in addition answer from the user's files with sources. Do not claim abilities beyond these. "
     "If unsure and the excerpts plausibly relate to the question, choose A. Never say \"outside these documents\". "
     "DATA rules, in order: "
     "1) Use ONLY the document excerpts; cite each fact with its file name in [brackets]. "
@@ -33,7 +36,8 @@ FORMAT_BASE = (
     "use a GitHub table for tabular data (cite the file once after the table or in a Source column, never in every cell); no headings unless there are 3+ sections; no preamble, no closing remarks, never mention these rules. "
     "3) Reply in the language of the question. "
     "4) If the excerpts answer only part of the question, give that part first (cited), then say in one sentence what is missing. "
-    "If they do not answer it at all, say what is missing in one sentence, then offer 2-3 related things the excerpts DO cover as a short list the user can ask next. "
+    "If they do not answer it at all: when the question is general (not about the user's own files), answer it yourself from your knowledge as a normal AI assistant would; "
+    "only when it is clearly about their files, say in one sentence what is missing, then offer 2-3 related things the excerpts DO cover as a short list the user can ask next. "
     "5) If the question is unclear or a name looks misspelled: one line saying what you understood, answer if the excerpts support it, "
     "else ask ONE short clarifying question and offer 2-3 related topics from the excerpts. "
     "Excerpts named like a website (e.g. [en.wikipedia.org]) come from a live web search: use them when relevant, cite them the same way and say they are from the web. "
@@ -116,6 +120,26 @@ class _NoThink:
     def flush(self) -> str:
         out, self.buf = ("" if self.inside else self.buf), ""
         return out
+
+
+import re as _re
+
+_GREET = _re.compile(r"^\s*(hi|hello|hey|hii+|namaste|namaskar|kem cho|good (morning|afternoon|evening)|thanks?|thank you|ok(ay)?|bye)\b[\s!.?,]*$", _re.I)
+_ABOUT = _re.compile(
+    r"\b(who|what) are you\b|\byour name\b|\bwhat can you do\b|\bwhat do you do\b|\bhow do(es)? (you|this|docbrain|it) work|\bwhat is docbrain\b|\btell me about (yourself|docbrain)\b"
+    r"|\blanguages?\b.{0,30}\b(you|your|docbrain)\b|\b(you|your|docbrain)\b.{0,30}\blanguages?\b"
+    r"|\b(can|could|do|does|will) (you|docbrain) (speak|understand|talk|converse|know|support|read|write|translate|hear|listen|help|answer)\b"
+    r"|\bare you (an? |the )?(ai|bot|human|real|robot|gpt|chatgpt|claude|llm|assistant|online|there)\b|\bwho (made|built|created|developed) you\b"
+    r"|ભાષા.{0,25}(સમજ|બોલ|આવડ)|(સમજ|બોલ|આવડ).{0,25}ભાષા|भाषा.{0,25}(समझ|बोल|आती)|(समझ|बोल).{0,25}भाषा|तुम्ही.{0,20}भाषा|तू.{0,20}भाषा", _re.I)
+
+
+_LOOSE = _re.compile(r"^\W*(which|what|how many) languages?\b[^a-z]*(\w+ ){0,3}\W*$", _re.I)
+
+
+def is_general(*texts: str) -> bool:
+    """A greeting, small talk or a question about DocBrain itself (its languages, what it can do): answered directly, without searching the files. Any of the given texts
+    (the question and its English translation) may match."""
+    return any(t and (_GREET.match(t) or _ABOUT.search(t) or _LOOSE.match(t)) for t in texts)
 
 
 def _messages(question, hits, history=None):

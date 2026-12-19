@@ -1283,3 +1283,13 @@ def test_short_gujarati_is_not_called_hindi_even_when_whisper_is_sure():
     ]
     for probs, gu, hi, en, want in cases:
         assert langid.decide(probs, gu, hi, en)[0] == want, (gu, hi)
+
+
+def test_questions_about_docbrain_itself_are_answered_directly_not_searched_in_the_files():
+    from app import ai
+    for q in ["How many languages can you speak?", "Which languages do you understand?", "hello", "What can you do?", "Are you an AI?", "Do you understand Gujarati?",
+              "શું ભાષા સમજો છો તમે?", "तुम कौन सी भाषा समझते हो", "તમે કઈ કઈ ભાષા સમજી શકો છો?", "Thank you!"]:
+        assert ai.is_general(q), q
+    for q in ["How many employees does Hari Krishna have?", "What languages are spoken in the recordings?", "Summarize my documents", "Show sales by month as a chart"]:
+        assert not ai.is_general(q), q
+    assert "I can speak English, Hindi, Gujarati and Marathi" in ai.FORMAT_BASE

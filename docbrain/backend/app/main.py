@@ -476,21 +476,22 @@ def ask_stream(body: Ask):
     # A question in Hindi or Gujarati over English documents: search with an English translation of it as well as the original words.
     script = "hi" if re.search(r"[\u0900-\u097F]", body.question) else "gu" if re.search(r"[\u0A80-\u0AFF]", body.question) else None
     q_en = ""
-    if script:       # offline translation first (no key, no daily limit, English words in mixed speech restored); the AI model only if that is unavailable
+    if script and not ai.is_general(body.question):       # (a greeting or a question about DocBrain itself needs no translation) offline translation first (no key, no daily limit, English words in mixed speech restored); the AI model only if that is unavailable
         try:
             q_en = live_stt.translate([body.question], script)[0]
         except Exception:
             q_en = ai.complete("Translate the user's question into English. Reply with the translation only, nothing else.", body.question, max_tokens=600, timeout=25, models=3) if settings.api_key() else ""
     q_en = q_en.strip().strip('"')[:300]
     query = _retrieval_query(f"{q_en} {body.question}" if q_en else body.question, body.history)
-    hits = store.search(query, 5, scope) or (store.sample(scope, 4) if scope else [])  # explicit choice of files = use them even without a word match
-    vh = store.voice_hits(f"{q_en} {body.question}", scope)   # sentiment, emotion or tone of conversations = the analysed recordings
+    general = ai.is_general(body.question, q_en) and not body.doc_id and not body.doc_ids        # a greeting, or a question about DocBrain itself: just answer, do not go through the files
+    hits = [] if general else (store.search(query, 5, scope) or (store.sample(scope, 4) if scope else []))  # explicit choice of files = use them even without a word match
+    vh = [] if general else store.voice_hits(f"{q_en} {body.question}", scope)   # sentiment, emotion or tone of conversations = the analysed recordings
     if vh:
         hits = vh + [h for h in hits if h["doc_id"] not in {v["doc_id"] for v in vh}][:max(0, 6 - len(vh))]
     fixes = store.understand(query)[1]
     asked = body.question + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
     mem_hits: list[dict] = []
-    if scope is None and settings.memory_on():  # earlier answers help with related questions, but not when the user limited the files
+    if scope is None and settings.memory_on() and not general:  # earlier answers help with related questions, but not when the user limited the files
         import datetime
         me = store._norm_topic(query)
         for m in store.mem_search(query, 3):
@@ -500,12 +501,12 @@ def ask_stream(body: Ask):
                                  "text": f"(DocBrain's note from {day}, learned from {m['origin']}; may be outdated)\nQ: {m['topic']}\n{m['fact']}"})
         mem_hits = mem_hits[:2]
         hits = hits[:4] + mem_hits
-    use_web = body.web or web.wants_web(body.question)
+    use_web = (body.web or web.wants_web(body.question)) and not general
     web_hits: list[dict] = []
     if use_web:
         web_hits = web.as_hits(web.search(web.clean_query(query)))
         hits = [h for h in hits if h["kind"] != "memory"][:3] + mem_hits + web_hits  # a few document excerpts first, then memory, then what the web says
-    images = _images_for(query, hits, scope)
+    images = [] if general else _images_for(query, hits, scope)
 
     def gen():
         import time as _t
@@ -516,17 +517,20 @@ def ask_stream(body: Ask):
         terms, fx = store.understand(query)
         if q_en:
             yield step("Translating your question", f"{"Hindi or Marathi" if script == "hi" else voice.LANG_NAMES.get(script, script)} to English: {q_en}")
+        if general:
+            yield step("Answering directly", "This is about me or a general question, so I did not search your files")
         yield step("Understanding your question", ("Key words: " + ", ".join(terms[:8]) if terms else "No specific key words") + (f". Fixed spelling: {', '.join(f'{a} \u2192 {b}' for a, b in fx.items())}" if fx else ""))
         n_docs = len([d for d in store.list_docs() if scope is None or d["id"] in scope])
-        yield step("Searching your documents", f"{n_docs} file{'s' if n_docs != 1 else ''}" + (" (all documents)" if scope is None else " in the scope you chose"))
-        if script and not q_en and not hits:   # the translation did not come back: say so rather than guess
+        if not general:
+            yield step("Searching your documents", f"{n_docs} file{'s' if n_docs != 1 else ''}" + (" (all documents)" if scope is None else " in the scope you chose"))
+        if script and not q_en and not hits and not general:   # the translation did not come back: say so rather than guess
             yield step("Could not translate your question", "The AI service did not reply (busy, or at its daily limit), so the English documents could not be searched")
             msg = {"hi": "अभी आपके सवाल का अनुवाद नहीं हो सका, इसलिए अंग्रेज़ी दस्तावेज़ों में खोज नहीं हो पाई। कृपया थोड़ी देर बाद फिर कोशिश करें या अंग्रेज़ी में पूछें।",
                    "gu": "હમણાં તમારા પ્રશ્નનો અનુવાદ થઈ શક્યો નહીં, તેથી અંગ્રેજી દસ્તાવેજોમાં શોધ થઈ શકી નહીં. કૃપા કરીને થોડી વાર પછી ફરી પ્રયત્ન કરો અથવા અંગ્રેજીમાં પૂછો."}[script]
             yield ev({"type": "token", "text": msg})
             yield ev({"type": "done", "model": None, "reason": None, "key": None, "tokens": 0, "switched": 0, "skipped": 0, "images": 0, "cited": []})
             return
-        if not hits:
+        if not hits and not general:
             yield step("No matching passages", "Nothing in your files matches, so I will answer as a general assistant")
         if mem_hits:
             yield step("Checking my memory", f"{len(mem_hits)} earlier note{'s' if len(mem_hits) > 1 else ''} on related questions")
