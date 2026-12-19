@@ -552,13 +552,13 @@ def ask_stream(body: Ask):
         try:
             text = ""
             try:
-                if general and not settings.api_key():
+                if about_me and not settings.api_key():
                     raise ai.NoKeys()
                 for piece in ai.stream_answer(asked, hits, body.history, meta, images):
                     text += piece
                     yield ev({"type": "token", "text": piece})
             except Exception:
-                if not general or text:      # a question about DocBrain itself still gets its answer when no AI model can be reached
+                if not about_me or text:      # a question about DocBrain itself still gets its answer when no AI model can be reached
                     raise
                 text = ai.offline_general(body.question)
                 yield step("The AI service is busy", "Answering from what DocBrain knows about itself")
