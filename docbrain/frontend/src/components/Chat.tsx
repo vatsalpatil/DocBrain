@@ -8,6 +8,7 @@ import { Thinking } from '@/components/Thinking'
 import { deleteDoc } from '@/api'
 import { ACCEPT, askStream, type Doc, type Folder, type Scope } from '@/api'
 import { useDictation } from '@/lib/useDictation'
+import { DICT_LANGS } from '@/components/DictationLang'
 import { DictationLang } from '@/components/DictationLang'
 import { ListenButton } from '@/components/ListenButton'
 import { Waveform } from '@/components/Waveform'
@@ -216,6 +217,13 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       <div className="mx-auto w-full max-w-3xl pb-3 pl-3 pr-[calc(0.75rem+10px)] sm:pb-6 sm:pl-6 sm:pr-[calc(1.5rem+10px)]">
       <ScopePicker docs={docs} folders={folders} scope={scope} onChange={onScope} />
       {dict.error && <p role="alert" className="mb-1 text-xs text-red-400">{dict.error}</p>}
+      {dict.heard && !dict.active && q.trim() && (
+        <p className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" role="status">
+          <span>Heard as <b className="text-foreground">{DICT_LANGS.find((l) => l.id === dict.heard)?.sub ?? dict.heard}</b>. Not right? Understand it again as</span>
+          {DICT_LANGS.filter((l) => l.id !== 'auto' && l.id !== dict.heard).map((l) => <button key={l.id} type="button" disabled={dict.busy} onClick={() => void dict.retry(l.id)} className="rounded-full border border-border px-2 py-0.5 text-foreground hover:border-primary hover:text-primary disabled:opacity-50" lang={l.id === 'en' ? undefined : l.id}>{l.label}</button>)}
+          {dict.busy && <Loader2 className="size-3 animate-spin" />}
+        </p>
+      )}
       <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className={cn('glass mb-2 flex flex-wrap items-end gap-2 rounded-2xl border p-2 transition focus-within:border-primary', dict.active ? 'border-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_25%,transparent)]' : 'border-border')}>
         {!!atts.length && (
           <div className="flex w-full flex-wrap gap-2 px-1 pt-1">

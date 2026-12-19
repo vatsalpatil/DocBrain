@@ -125,7 +125,7 @@ class Engine:
             self.emit({"stage": "load", "model": name})
             self.models[name] = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=_spare_threads())
             self.order.append(name)
-            while len(self.order) > 3:                    # keep memory in check: drop the least recently used model (never the one just loaded)
+            while len(self.order) > 5:                    # keep memory in check (the small models are only a few hundred MB each; a bigger cache stops them being reloaded on every request): drop the least recently used model (never the one just loaded)
                 old = self.order.pop(0)
                 self.models.pop(old, None)
         else:
@@ -161,15 +161,18 @@ class Engine:
         probs = {k: v / z for k, v in probs.items()}
         top = max(probs, key=probs.get)
         scores: dict = {}
-        if probs[top] >= 0.93 or (top == "en" and probs["en"] >= 0.7):
+        if top == "en" and probs["en"] >= 0.9:       # clearly English: nothing else to check. For Hindi, Gujarati and Marathi Whisper alone is NOT trusted: it called short Gujarati "Hindi" with 90 % certainty
             return {"language": top, "probs": probs, "scores": scores, "confident": True}
         from app import langid
         clip = audio[: 16000 * 15]
         text = {}
-        for key, name, lang in (("gu", "gu", "gu"), ("hi", "hi-fast", "hi")):      # what the Gujarati and the Hindi model write for the start of the recording
+        for key, name, lang in (("gu", "gu", "gu"), ("hi", "hi-fast", "hi"), ("en", "small", "en")):      # what the Gujarati, the Hindi and the English model write for the start of the recording
+            if key == "en" and probs["en"] < 0.03:       # English is acoustically distinct: Whisper's own share is enough to rule it out
+                text[key] = ""; continue
             text[key] = _decode(self.get(name), clip, {"beam": 1}, lambda _m: None, False, lang)["text"]
-        best, scores = langid.decide(probs, text["gu"], text["hi"])
-        return {"language": best, "probs": probs, "scores": scores, "confident": scores.get("margin", 0) >= 0.35, "runner_up": scores.get("runner_up")}
+        best, scores = langid.decide(probs, text["gu"], text["hi"], text["en"])
+        return {"language": best, "probs": probs, "scores": scores, "confident": scores.get("margin", 0) >= 0.35, "runner_up": scores.get("runner_up"),
+                "texts": text, "whole": len(audio) <= 16000 * 15}       # `texts` covers the whole recording when `whole`: a short dictation needs no second pass
 
     def translate(self, texts: list[str], lang: str, small: bool = False) -> list[str]:
         import ctranslate2

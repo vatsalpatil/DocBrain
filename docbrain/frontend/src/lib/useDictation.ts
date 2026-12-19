@@ -21,6 +21,9 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const [seconds, setSeconds] = useState(0)
   const [error, setError] = useState('')
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
+  const [heard, setHeard] = useState('')                 // the language the last recording was understood as (empty when none can be retried)
+  const [busy, setBusy] = useState(false)
+  const last = useRef<Blob | null>(null)
   const cb = useRef(onText); cb.current = onText
   const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; inflight_n: number; lang: string; langVotes: Record<string, number>; committed: string; interim: string; finalSeq: number; endSegment?: () => Promise<void>; restarts: number; muted: boolean; engine: string | null; t0?: number; peak?: number }>({ chunks: [], timers: [], running: false, inflight: false, inflight_n: 0, lang: '', langVotes: {}, committed: '', interim: '', finalSeq: 0, restarts: 0, muted: false, engine: null })
 
@@ -79,7 +82,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const start = useCallback(async () => {
     const x = s.current
     if (x.running) return
-    setError('')
+    setError(''); setHeard(''); last.current = null
     if (!navigator.mediaDevices?.getUserMedia) return setError(window.isSecureContext ? 'This browser cannot record audio.' : 'Recording needs a secure (https) address.')
     try { x.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }) }
     catch (e) {
@@ -117,8 +120,9 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
       const t = window.setInterval(() => setSeconds((v) => v + 1), 1000); x.timers.push(t)
       try {
         if (Date.now() - (x.t0 ?? 0) < 700) throw new Error('That was too short. Hold on a little longer while you speak.')
-        const { text, silent } = await transcribe(new Blob(x.chunks, { type: mime }), langRef.current, true)
-        if (!x.muted && text) cb.current(text.trim())
+        last.current = new Blob(x.chunks, { type: mime })
+        const { text, silent, language } = await transcribe(last.current, langRef.current, true)
+        if (!x.muted && text) { cb.current(text.trim()); setHeard(language || (langRef.current !== 'auto' ? langRef.current : '')) }
         else if (!x.muted && (silent || (x.peak ?? 0) <= 3)) setError('No sound was picked up. Check that your microphone is not muted, then try again.')
         else if (!x.muted) setError('No words were recognised. Speak a little closer to the microphone and try again.')
       } catch (e) { if (!x.muted) setError((e as Error).message) }
@@ -127,11 +131,20 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   }, [cleanup])
   const stopRef = useRef(stop); stopRef.current = stop
 
+  /** The last recording understood again as another language (when the first guess was wrong). */
+  const retry = useCallback(async (l: string) => {
+    if (!last.current || busy) return
+    setBusy(true); setError('')
+    try { const { text, language } = await transcribe(last.current, l, true); if (text) { cb.current(text.trim()); setHeard(language || l) } else setError('No words were recognised in that language.') }
+    catch (e) { setError((e as Error).message) }
+    setBusy(false)
+  }, [busy])
+
   /** Stop without delivering any more text (used when the message is sent mid-dictation). */
-  const cancel = useCallback(() => { s.current.muted = true; s.current.running = false; try { s.current.rec?.abort?.() } catch { /* ignore */ } cleanup() }, [cleanup])
+  const cancel = useCallback(() => { s.current.muted = true; s.current.running = false; setHeard(''); last.current = null; try { s.current.rec?.abort?.() } catch { /* ignore */ } cleanup() }, [cleanup])
 
   /** While "finishing": stop waiting and keep the text that is already there. */
   const skip = useCallback(() => { s.current.muted = true; cleanup() }, [cleanup])
 
-  return { phase, active: phase !== 'idle', engine, seconds, error, analyser, start, stop, cancel, skip }
+  return { phase, active: phase !== 'idle', engine, seconds, error, analyser, heard, busy, retry, start, stop, cancel, skip }
 }

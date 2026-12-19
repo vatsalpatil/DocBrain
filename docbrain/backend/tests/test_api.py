@@ -1217,7 +1217,7 @@ def test_live_dictation_finds_the_language_then_uses_the_model_made_for_it(monke
         return {"text": "નમસ્તે", "language": "gu"}
     monkeypatch.setattr(live_stt.live, "run", fake_run); monkeypatch.setattr(live_stt.live, "call", lambda req, timeout=120, on_event=None: {"language": "gu"})
     text, lang = live_stt.transcribe_auto("x.webm", final=True)
-    assert lang == "gu" and calls[0] == (None, "small") and calls[1][1] in ("gu", "gu-medium", "large-v3")
+    assert lang == "gu" and calls == [("gu", calls[0][1])] and calls[0][1] in ("gu", "gu-medium")
     assert live_stt._live_model("gu", False) == "gu" and live_stt._live_model("hi", False) == "hi-fast" and live_stt._live_model("hi", True) == "hi"
 
 
@@ -1268,3 +1268,18 @@ def test_mic_recording_is_conditioned_for_speech_model():
     assert q3["silent"]
     clipped, q4 = voice.condition(np.clip(speech * 3, -1, 1))
     assert q4["clipped_pct"] > 1
+
+
+def test_short_gujarati_is_not_called_hindi_even_when_whisper_is_sure():
+    """The recruiter's failure: Whisper said Hindi (56-90 %) for short Gujarati questions, so they were written in the wrong script. The words the specialist models write decide."""
+    from app import langid
+    cases = [  # (whisper probs, gu model text, hi model text, en model text, expected)
+        ({"en": .09, "hi": .56, "gu": .0, "mr": .0}, "શું ભાષા સમજો છો તમે", "सुभाषा समझो छोटा में", "Shubhashah Samjuchotame", "gu"),
+        ({"en": .03, "hi": .84, "gu": .01, "mr": .0}, "આજે હવામાન કેવું છે", "आज ही हवा मान के ऊँचे", "", "gu"),
+        ({"en": .02, "hi": .86, "gu": .03, "mr": .01}, "તમે ભાષા સમજી શકો છો", "कई कई भाषा समझी सकुंजो", "", "gu"),
+        ({"en": .0, "hi": .99, "gu": .0, "mr": .0}, "કોણી ભાષા સમજે", "आप कौन सी भाषा समझते हैं", "", "hi"),
+        ({"en": .0, "hi": .99, "gu": .0, "mr": .0}, "કંપનીને કર્મચારી કામ કરતે હૈ", "हर कृष्णा company में कितने कर्मचारी काम करते हैं?", "", "hi"),
+        ({"en": .13, "hi": .55, "gu": .0, "mr": .27}, "કંપની", "हाँ मेरी एम्प्लॉयीज वर्क इन द कंपनी", "How many employees work in the company?", "en"),
+    ]
+    for probs, gu, hi, en, want in cases:
+        assert langid.decide(probs, gu, hi, en)[0] == want, (gu, hi)

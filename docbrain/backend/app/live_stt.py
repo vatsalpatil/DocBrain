@@ -49,11 +49,16 @@ class SttWorker:
             if line.startswith("{"):
                 return json.loads(line)
 
-    def warm_up(self) -> None:
+    def warm_up(self, models: tuple = ()) -> None:
         def go():
             with self.lock:
                 if not self._alive():
                     self._start()
+            for m in models:                  # load the speech models dictation will need while the person is still speaking
+                try:
+                    self.preload(m)
+                except Exception:
+                    break
         threading.Thread(target=go, daemon=True).start()
 
     def _final(self, msg: dict) -> bool:
@@ -139,15 +144,15 @@ batch = SttWorker()
 
 
 def warm_up() -> None:
-    live.warm_up()
+    live.warm_up(("small", "gu", "hi-fast", "hi"))
 
 
 def _live_model(language: str | None, final: bool) -> str | None:
-    from . import stt_models, voice
-    if final and language == "gu" and voice.available_mb() > voice.MODEL_MB["large-v3"] * 1.2:
-        return "large-v3"                  # the most accurate model, whenever the other apps leave room for it: it understood real Gujarati far better than the small ones. Marathi is the opposite: the tuned small Marathi model is more accurate than the large general one
+    from . import stt_models
+    # Gujarati: the tuned small model, always. The big general model (large-v3) was slightly fuller but took 40-60 s per sentence here, because loading it
+    # pushes the other speech models out of memory and they all reload on the next request; a person talking to a chat box will not wait that long.
     if language == "gu":
-        return "gu-medium" if final and stt_models.has_local("gu-medium") else "gu"       # the tuned medium model for the finished sentence, the quick one while speaking
+        return "gu-medium" if final and stt_models.has_local("gu-medium") else "gu"
     if language == "mr":
         return "mr-small" if stt_models.has_local("mr-small") else "mr"
     if language == "hi":
@@ -161,18 +166,20 @@ def transcribe(path: str, timeout: float = 300, language: str | None = None, fin
 
 
 def transcribe_auto(path: str, timeout: float = 300, final: bool = False) -> tuple[str, str]:
-    """Language not chosen: listen with the general model to find the language, and when it is Gujarati, Hindi or Marathi decode again with the model made for it. -> (text, language)"""
-    r = live.run(path, model="small", timeout=timeout, vad=True)
-    lang = r.get("language") or "en"
-    if lang in ("gu", "hi", "mr", "ur", "ne", "sa", "pa", "bn"):
-        # the general model mixes these languages up (it called Gujarati Hindi), so settle it with the detector made for them
-        try:
-            lang = live.call({"detect": path}, timeout=timeout).get("language") or "hi"
-        except Exception:
-            lang = "hi" if lang != "gu" else "gu"
+    """Language not chosen: find it first (the detector compares what the Gujarati, Hindi and English models write, because Whisper alone calls short Gujarati "Hindi"),
+    then decode once with the model made for that language. -> (text, language)"""
+    d: dict = {}
+    try:
+        d = live.call({"detect": path}, timeout=timeout)
+        lang = d.get("language") or "en"
+    except Exception:
+        lang = "en"
+    if lang in ("gu", "hi") and d.get("whole") and (d.get("texts") or {}).get(lang, "").strip():
+        return d["texts"][lang].strip(), lang             # the Gujarati or Hindi model already wrote the whole short recording while the language was being checked
     if lang in ("gu", "hi", "mr"):
         return transcribe(path, timeout, lang, final), lang
-    return r.get("text", ""), lang
+    r = live.run(path, model="small", timeout=timeout, vad=True, beam=5 if final else 1)
+    return r.get("text", ""), r.get("language") or "en"
 
 
 def analyze(path: str, **kw) -> dict:
