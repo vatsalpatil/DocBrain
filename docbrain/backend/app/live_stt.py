@@ -84,9 +84,9 @@ class SttWorker:
             self.ready = True
 
     def run(self, path: str, *, language: str | None = None, task: str = "transcribe", model: str | None = None, timeout: float = 120,
-            on_progress: Callable[[float], None] | None = None, on_event: Callable[[dict], None] | None = None, vad: bool = False, beam: int = 1) -> dict:
+            on_progress: Callable[[float], None] | None = None, on_event: Callable[[dict], None] | None = None, vad: bool = False, beam: int = 1, prompt: str | None = None) -> dict:
         """One recording -> {text, segments, language, language_probability, duration}. on_event gets download/load/transcribe events (with the segment text)."""
-        req = {"path": path, "task": task, "beam": beam, **({"vad": True} if vad else {}), **({"language": language} if language else {}), **({"model": model} if model else {})}
+        req = {"path": path, "task": task, "beam": beam, **({"vad": True} if vad else {}), **({"prompt": prompt} if prompt else {}), **({"language": language} if language else {}), **({"model": model} if model else {})}
         cb = on_event or ((lambda m: on_progress(m["progress"])) if on_progress else None)
         with self.lock:
             for attempt in (0, 1):

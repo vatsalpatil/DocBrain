@@ -107,6 +107,8 @@ def _split(x, max_s: float = MAX_PIECE_S) -> list:
 
 def _decode(model, audio, req: dict, emit, retry: bool, lang: str | None) -> dict:
     kw = {"vad_filter": True, "vad_parameters": {"min_silence_duration_ms": 400}} if req.get("vad") else {}   # skip long silences: faster
+    if req.get("prompt"):
+        kw["initial_prompt"] = req["prompt"]           # a few typical words of the language and topic steer spelling (Whisper then writes "ક્ષેત્ર", not a similar-sounding wrong word)
     temp = [0.0, 0.2, 0.4, 0.6] if retry else 0.0      # one greedy pass is several times faster than Whisper's default retries; the retry is a safety net
     pieces = [(0.0, audio)]
     if lang in INDIC:

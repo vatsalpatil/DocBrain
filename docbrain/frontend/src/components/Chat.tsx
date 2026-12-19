@@ -268,8 +268,8 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
               <div role="status" aria-live="polite" className="flex h-9 min-w-0 flex-1 items-center gap-3 rounded-full bg-primary/10 px-4 ring-1 ring-primary/30">
                 <Loader2 className="size-4 shrink-0 animate-spin text-primary" aria-hidden="true" />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-medium text-primary">Converting your voice to text… {dict.seconds}s</span>
-                  <span className="relative mt-1 block h-1 overflow-hidden rounded-full bg-primary/20" aria-hidden="true"><span className="absolute inset-y-0 w-1/4 rounded-full bg-primary" style={{ animation: 'pipemove 1.3s ease-in-out infinite' }} /></span>
+                  <span className="block truncate text-xs font-medium text-primary">{dict.eta.left > 0.5 ? `Converting your voice to text… about ${Math.ceil(dict.eta.left)}s left` : 'Almost done…'}</span>
+                  <span className="relative mt-1 block h-1 overflow-hidden rounded-full bg-primary/20" aria-hidden="true">{dict.eta.left > 0.5 ? <span className="absolute inset-y-0 left-0 rounded-full bg-primary transition-[width] duration-200" style={{ width: `${Math.round(dict.eta.pct * 100)}%` }} /> : <span className="absolute inset-y-0 w-1/4 rounded-full bg-primary" style={{ animation: 'pipemove 1.3s ease-in-out infinite' }} />}</span>
                 </span>
               </div>
             ) : (

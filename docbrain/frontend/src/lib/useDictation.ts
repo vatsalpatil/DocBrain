@@ -23,6 +23,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null)
   const [heard, setHeard] = useState('')                 // the language the last recording was understood as (empty when none can be retried)
   const [busy, setBusy] = useState(false)
+  const [eta, setEta] = useState({ left: 0, pct: 0 })      // while converting: seconds left (counts DOWN) and how far along, from an estimate that learns how fast this server is
   const last = useRef<Blob | null>(null)
   const cb = useRef(onText); cb.current = onText
   const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; inflight_n: number; lang: string; langVotes: Record<string, number>; committed: string; interim: string; finalSeq: number; endSegment?: () => Promise<void>; restarts: number; muted: boolean; engine: string | null; t0?: number; peak?: number }>({ chunks: [], timers: [], running: false, inflight: false, inflight_n: 0, lang: '', langVotes: {}, committed: '', interim: '', finalSeq: 0, restarts: 0, muted: false, engine: null })
@@ -84,7 +85,8 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     if (x.running) return
     setError(''); setHeard(''); last.current = null
     if (!navigator.mediaDevices?.getUserMedia) return setError(window.isSecureContext ? 'This browser cannot record audio.' : 'Recording needs a secure (https) address.')
-    try { x.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }) }
+    // the browser's own noise suppression smears consonant clusters (ક્ષ, શ્ર) and hurts speech recognition: it is off, and the server cleans the level and hum instead
+    try { x.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, channelCount: 1 } }) }
     catch (e) {
       const n = (e as DOMException).name
       return setError(n === 'NotAllowedError' || n === 'SecurityError' ? 'The browser blocked the microphone. Click the lock icon next to the address, allow Microphone, then try again.'
@@ -114,15 +116,20 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     x.running = false
     if (x.engine === 'browser' && x.rec) { setPhase('finishing'); try { x.rec.stop() } catch { cleanup() }; window.setTimeout(cleanup, 1500); return }
     if (x.engine === 'whisper' && x.mr && x.mr.state !== 'inactive') {
-      setPhase('finishing'); setSeconds(0)
+      setPhase('finishing'); setSeconds(0); setEta({ left: 3, pct: 0 })
       const mime = x.mr.mimeType || 'audio/webm'
       await new Promise((r) => window.setTimeout(r, 400))      // people press Done while the last word is still fading: keep listening a moment so it is not cut off
       await new Promise<void>((res) => { x.mr!.onstop = () => res(); x.mr!.stop() })
-      const t = window.setInterval(() => setSeconds((v) => v + 1), 1000); x.timers.push(t)
+      const dur = Math.max(1, (Date.now() - (x.t0 ?? Date.now())) / 1000), known = !!localStorage.getItem('docbrain.lastSpoken') && langRef.current === 'auto' || langRef.current !== 'auto'
+      const factor = Math.min(4, Math.max(0.5, Number(localStorage.getItem('docbrain.sttFactor')) || 1))
+      const base = ((known ? 0 : 3) + 2.5 + 0.6 * dur), est = base * factor, t1 = Date.now()
+      setEta({ left: est, pct: 0 })
+      const t = window.setInterval(() => { const el = (Date.now() - t1) / 1000; setEta({ left: Math.max(0, est - el), pct: Math.min(0.96, el / est) }) }, 200); x.timers.push(t)
       try {
         if (Date.now() - (x.t0 ?? 0) < 700) throw new Error('That was too short. Hold on a little longer while you speak.')
         last.current = new Blob(x.chunks, { type: mime })
         const { text, silent, language } = await transcribe(last.current, langRef.current, true, localStorage.getItem('docbrain.lastSpoken') || '')
+        localStorage.setItem('docbrain.sttFactor', String(Math.min(4, Math.max(0.5, 0.5 * factor + 0.5 * ((Date.now() - t1) / 1000 / base)))))      // next time the countdown is closer to what this server really takes
         if (language && ['gu', 'hi', 'en', 'mr'].includes(language)) localStorage.setItem('docbrain.lastSpoken', language)
         if (!x.muted && text) { cb.current(text.trim()); setHeard(language || (langRef.current !== 'auto' ? langRef.current : '')) }
         else if (!x.muted && (silent || (x.peak ?? 0) <= 3)) setError('No sound was picked up. Check that your microphone is not muted, then try again.')
@@ -148,5 +155,5 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   /** While "finishing": stop waiting and keep the text that is already there. */
   const skip = useCallback(() => { s.current.muted = true; cleanup() }, [cleanup])
 
-  return { phase, active: phase !== 'idle', engine, seconds, error, analyser, heard, busy, retry, start, stop, cancel, skip }
+  return { phase, active: phase !== 'idle', engine, seconds, eta, error, analyser, heard, busy, retry, start, stop, cancel, skip }
 }
