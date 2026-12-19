@@ -62,7 +62,7 @@ export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: ()
   useEffect(() => { localStorage.setItem('docbrain.voiceLang', lang) }, [lang])
   useEffect(() => () => { window.clearInterval(timer.current); stream.current?.getTracks().forEach((t) => t.stop()); void ctx.current?.close().catch(() => {}) }, [])
 
-  const stopRec = useCallback(() => { window.clearInterval(timer.current); if (mr.current && mr.current.state !== 'inactive') mr.current.stop() }, [])
+  const stopRec = useCallback(() => { window.clearInterval(timer.current); const r = mr.current; if (r && r.state !== 'inactive') window.setTimeout(() => { if (r.state !== 'inactive') r.stop() }, 400) }, [])        // a moment longer, so the last word is not cut off
   const peak = useRef(0)
   const [mics, setMics] = useState<{ id: string; label: string }[]>([])
   const [micId, setMicId] = useState(() => localStorage.getItem('docbrain.micId') ?? '')

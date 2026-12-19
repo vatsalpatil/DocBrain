@@ -116,6 +116,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     if (x.engine === 'whisper' && x.mr && x.mr.state !== 'inactive') {
       setPhase('finishing'); setSeconds(0)
       const mime = x.mr.mimeType || 'audio/webm'
+      await new Promise((r) => window.setTimeout(r, 400))      // people press Done while the last word is still fading: keep listening a moment so it is not cut off
       await new Promise<void>((res) => { x.mr!.onstop = () => res(); x.mr!.stop() })
       const t = window.setInterval(() => setSeconds((v) => v + 1), 1000); x.timers.push(t)
       try {

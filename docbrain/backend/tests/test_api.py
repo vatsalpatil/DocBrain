@@ -1293,3 +1293,14 @@ def test_questions_about_docbrain_itself_are_answered_directly_not_searched_in_t
     for q in ["How many employees does Hari Krishna have?", "What languages are spoken in the recordings?", "Summarize my documents", "Show sales by month as a chart"]:
         assert not ai.is_general(q), q
     assert "I can speak English, Hindi, Gujarati and Marathi" in ai.FORMAT_BASE
+
+
+def test_long_indic_speech_is_cut_into_short_pieces_at_pauses():
+    """Gujarati/Hindi/Marathi letters take several tokens each, so a long stretch hits Whisper's length limit and the sentence ends in a broken letter with words missing."""
+    import numpy as np
+    from app import whisper_worker as W
+    x = (np.random.randn(16000 * 20) * 0.1).astype("float32"); x[16000 * 6:int(16000 * 6.3)] *= 0.01
+    parts = W._split(x)
+    assert len(parts) >= 3 and all(len(a) / 16000 <= 7.8 for _o, a in parts) and sum(len(a) for _o, a in parts) == len(x)
+    assert abs(parts[1][0] - 6.1) < 0.5                     # cut inside the pause
+    assert len(W._split(x[:16000 * 5])) == 1

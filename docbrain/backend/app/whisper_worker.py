@@ -80,19 +80,57 @@ def _bad(text: str, lang: str | None) -> bool:
     return False
 
 
+INDIC = ("gu", "hi", "mr")
+MAX_PIECE_S = 7.0
+
+
+def _split(x, max_s: float = MAX_PIECE_S) -> list:
+    """[(offset in seconds, samples)] pieces of at most `max_s`, cut where the speaker is quietest (a pause between words).
+    Whisper writes Gujarati, Hindi and Marathi letters as several byte tokens each, so a long stretch runs into the model's length limit and the END OF THE SENTENCE IS CUT OFF
+    in the middle of a letter (a broken character, last words missing). Short pieces never reach that limit."""
+    import numpy as np
+    sr = 16000
+    if len(x) <= max_s * sr * 1.1:
+        return [(0.0, x)]
+    hop = sr // 50                                   # 20 ms frames
+    n = len(x) // hop
+    e = (x[: n * hop].reshape(n, hop) ** 2).mean(axis=1)
+    e = np.convolve(e, np.ones(5) / 5, mode="same")  # smooth: a pause, not one quiet frame
+    out, start = [], 0
+    while len(x) - start > max_s * sr * 1.1:
+        lo, hi = start // hop + int(max_s * 0.55 * 50), start // hop + int(max_s * 50)
+        cut = (lo + int(np.argmin(e[lo:hi]))) * hop
+        out.append((start / sr, x[start:cut])); start = cut
+    out.append((start / sr, x[start:]))
+    return out
+
+
 def _decode(model, audio, req: dict, emit, retry: bool, lang: str | None) -> dict:
     kw = {"vad_filter": True, "vad_parameters": {"min_silence_duration_ms": 400}} if req.get("vad") else {}   # skip long silences: faster
     temp = [0.0, 0.2, 0.4, 0.6] if retry else 0.0      # one greedy pass is several times faster than Whisper's default retries; the retry is a safety net
-    segs, info = model.transcribe(audio, language=lang, task=req.get("task", "transcribe"), beam_size=int(req.get("beam", 1)), condition_on_previous_text=False,
-                                  temperature=temp, **kw)
-    out, total = [], max(float(info.duration or 0), 0.01)
-    for s in segs:
-        seg = {"start": round(s.start, 2), "end": round(s.end, 2), "text": collapse_loops(s.text.strip()), "logprob": round(float(s.avg_logprob), 3)}
-        out.append(seg)
-        if not retry:
-            emit({"stage": "transcribe", "progress": round(min(1.0, s.end / total), 3), "segment": seg, "language": lang or info.language})
+    pieces = [(0.0, audio)]
+    if lang in INDIC:
+        from faster_whisper.audio import decode_audio
+        arr = decode_audio(audio, sampling_rate=16000) if isinstance(audio, str) else audio
+        pieces = _split(arr)
+    out, dur, detected = [], 0.0, None
+    total = max(sum(len(a) / 16000 for _o, a in pieces) if lang in INDIC else 0.0, 0.01)
+    for off, part in pieces:
+        segs, info = model.transcribe(part, language=lang, task=req.get("task", "transcribe"), beam_size=int(req.get("beam", 1)), condition_on_previous_text=False,
+                                      temperature=temp, **kw)
+        detected = detected or info
+        if lang not in INDIC:
+            total = max(float(info.duration or 0), 0.01)
+        for s in segs:
+            t = collapse_loops(s.text.strip()).replace("\ufffd", "").strip()       # a letter cut in half at the end of a stretch shows as a broken character: drop it
+            seg = {"start": round(s.start + off, 2), "end": round(s.end + off, 2), "text": t, "logprob": round(float(s.avg_logprob), 3)}
+            out.append(seg)
+            if not retry:
+                emit({"stage": "transcribe", "progress": round(min(1.0, seg["end"] / total), 3), "segment": seg, "language": lang or info.language})
+        dur += float(info.duration or 0)
+    info = detected
     return {"text": " ".join(x["text"] for x in out if x["text"]), "segments": out, "language": lang or info.language,
-            "language_probability": round(float(info.language_probability or 0), 3) if not lang else 1.0, "duration": round(float(info.duration or 0), 2)}
+            "language_probability": round(float(info.language_probability or 0), 3) if not lang else 1.0, "duration": round(dur, 2)}
 
 
 def _conf(res: dict) -> float:
