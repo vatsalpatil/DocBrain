@@ -126,10 +126,13 @@ export function saveBlob(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
-export const transcribe = async (blob: Blob, language?: string, final = false) => {
+export const transcribe = async (blob: Blob, language?: string, final = false, hint = '') => {
   const f = new FormData()
   f.append('file', blob, `rec.${blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm'}`)
-  return fetch('/api/transcribe' + (language && language !== 'auto' ? `?language=${language}${final ? '&final=true' : ''}` : final ? '?final=true' : ''), { method: 'POST', body: f }).then(j<{ text: string; language?: string; silent?: boolean }>)
+  const q = new URLSearchParams()
+  if (language && language !== 'auto') q.set('language', language); else if (hint) q.set('hint', hint)     // hint: the language of the last sentence, tried first so Auto needs one pass
+  if (final) q.set('final', 'true')
+  return fetch('/api/transcribe' + (q.size ? `?${q}` : ''), { method: 'POST', body: f }).then(j<{ text: string; language?: string; silent?: boolean }>)
 }
 
 export type Preview = {

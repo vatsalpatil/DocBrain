@@ -1011,7 +1011,7 @@ def test_voice_report_detects_language_uses_its_own_model_and_translates_offline
     calls = _fake_speech(monkeypatch, "gu")
     monkeypatch.setattr(settings, "api_key", lambda: None)
     r = voice.build_report("x.wav", "clip.wav")                    # no language chosen: detection decides; the default level is High
-    assert calls["detect"] == 1 and calls["analyze"][0] == ("gu", "large-v3") and r["accuracy_level"] == "high"
+    assert calls["detect"] == 1 and calls["analyze"][0] == ("gu", "gu") and r["accuracy_level"] == "high"
     assert voice.pick_model("gu", "low") == "gu" and voice.pick_model("hi", "medium") == "hi" and voice.pick_model("hi", "low") == "hi-fast"   # the level decides the model, and so the speed
     assert voice.pick_model("en", "low") == "base" and voice.fallback_model("gu", "high") == voice.pick_model("gu", "medium") and voice.fallback_model("gu", "low") is None
     assert voice.level_of("fast") == "low" and voice.level_of("accurate") == "high" and voice.level_of(None) == "high"
@@ -1188,10 +1188,11 @@ def test_offline_sentiment_is_right_on_a_labelled_set_of_customer_sentences():
 
 def test_a_model_is_only_used_when_it_fits_in_memory_so_the_server_is_not_killed():
     from app import voice
-    big = voice.model_that_fits("gu", "high", free_mb=9000)
+    big = voice.model_that_fits("mr", "high", free_mb=9000)
     assert big[0] == "large-v3" and big[1] == "high" and big[2] is None
-    m, lv, why = voice.model_that_fits("gu", "high", free_mb=2700)        # the real server: about 2.7 GB free
-    assert m == "gu" and lv == "medium" and "2.7 GB" in why
+    m, lv, why = voice.model_that_fits("mr", "high", free_mb=2700)        # the real server: about 2.7 GB free
+    assert m == "large-v3-turbo" and lv == "medium" and "2.7 GB" in why
+    assert voice.model_that_fits("gu", "high", free_mb=2700)[:2] == ("gu", "high")       # Gujarati's best model (the tuned one) is small
     assert voice.model_that_fits("hi", "high", free_mb=2700)[0] == "hi"   # Hindi's best model is small enough
     assert voice.model_that_fits("gu", "high", free_mb=300)[1] == "low"    # never nothing: Low is the last resort
     assert voice.available_mb() > 0
@@ -1202,7 +1203,7 @@ def test_tuned_local_models_are_used_when_installed_and_cpu_threads_follow_spare
     monkeypatch.setattr(stt_models, "has_local", lambda name: False)
     assert voice.pick_model("gu", "medium") == "gu" and voice.pick_model("mr", "high") == "large-v3"
     monkeypatch.setattr(stt_models, "has_local", lambda name: True)
-    assert voice.pick_model("gu", "medium") == "gu-medium" and voice.pick_model("gu", "high") == "large-v3" and voice.pick_model("gu", "low") == "gu"
+    assert voice.pick_model("gu", "medium") == "gu-medium" and voice.pick_model("gu", "high") == "gu-medium" and voice.pick_model("gu", "low") == "gu"
     assert voice.pick_model("mr", "low") == "mr-small" and voice.pick_model("mr", "high") == "mr-small"     # the tuned Marathi model is best at every level
     assert voice.model_that_fits("gu", "high", free_mb=1800)[0] == "gu-medium"      # a server with little free memory gets the tuned medium model, not the 4 GB one
     assert 1 <= whisper_worker._spare_threads() <= 8
@@ -1218,7 +1219,7 @@ def test_live_dictation_finds_the_language_then_uses_the_model_made_for_it(monke
     monkeypatch.setattr(live_stt.live, "run", fake_run); monkeypatch.setattr(live_stt.live, "call", lambda req, timeout=120, on_event=None: {"language": "gu"})
     text, lang = live_stt.transcribe_auto("x.webm", final=True)
     assert lang == "gu" and calls == [("gu", calls[0][1])] and calls[0][1] in ("gu", "gu-medium")
-    assert live_stt._live_model("gu", False) == "gu" and live_stt._live_model("hi", False) == "hi-fast" and live_stt._live_model("hi", True) == "hi"
+    assert live_stt._live_model("gu", False) == "gu" and live_stt._live_model("hi", False) == "hi-fast" and live_stt._live_model("hi", True) == "hi-fast"
 
 
 def test_sentiment_reads_the_original_hindi_gujarati_marathi_words_too():
@@ -1304,3 +1305,14 @@ def test_long_indic_speech_is_cut_into_short_pieces_at_pauses():
     assert len(parts) >= 3 and all(len(a) / 16000 <= 7.8 for _o, a in parts) and sum(len(a) for _o, a in parts) == len(x)
     assert abs(parts[1][0] - 6.1) < 0.5                     # cut inside the pause
     assert len(W._split(x[:16000 * 5])) == 1
+
+
+def test_conversation_is_not_searched_in_the_files_but_questions_about_them_are(client, tmp_path):
+    """"From now on I will call you Moja" went through all 45 files and the memory. Only a question that points at the files (or asks for them) is searched."""
+    from app import topics
+    p = tmp_path / "co.txt"; p.write_text("Hari Krishna Exports employees number about 6000. The company was founded in 1992 in Surat by Savji Dholakia."); up(client, p)
+    for q in ["From now on, I will call you Moja and you have to respond to it.", "What is the capital of France?", "tell me a joke", "write a python function to reverse a string", "How are you?"]:
+        assert not topics.check(q)["docs"], q
+    for q in ["How many employees does Hari Krishna have?", "Who is Savji Dholakia?", "When was the company founded?", "summarize my documents", "search your memory for sales"]:
+        assert topics.check(q)["docs"], q
+    assert topics.check("search your memory for sales")["memory"] and not topics.check("What is the capital of France?")["memory"]

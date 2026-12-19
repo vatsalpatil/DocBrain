@@ -33,7 +33,7 @@ import shutil
 
 from fastapi import Form, Request
 
-from . import ai, auth, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store, voice, web
+from . import ai, auth, export, insights, live_stt, mcp_tools, parsers, preview, router, settings, store, topics, voice, web
 
 MAX_MB = int(os.getenv("MAX_UPLOAD_MB", "50"))
 
@@ -483,7 +483,11 @@ def ask_stream(body: Ask):
             q_en = ai.complete("Translate the user's question into English. Reply with the translation only, nothing else.", body.question, max_tokens=600, timeout=25, models=3) if settings.api_key() else ""
     q_en = q_en.strip().strip('"')[:300]
     query = _retrieval_query(f"{q_en} {body.question}" if q_en else body.question, body.history)
-    general = ai.is_general(body.question, q_en) and not body.doc_id and not body.doc_ids        # a greeting, or a question about DocBrain itself: just answer, do not go through the files
+    about_me = ai.is_general(body.question, q_en) and not body.doc_id and not body.doc_ids        # a greeting, or a question about DocBrain itself: just answer, do not go through the files
+    gate = {"docs": True, "memory": True, "terms": [], "why": ""} if (about_me or scope is not None) else topics.check(body.question, q_en, query if query != body.question else "")
+    if script and not q_en and not about_me:       # the question is in Hindi or Gujarati and could not be translated: it cannot be judged, so search as before
+        gate = {"docs": True, "memory": True, "terms": [], "why": ""}
+    general = about_me or (scope is None and not gate["docs"])     # nothing in the question points at the files or the memory: answer like a general AI assistant, no search at all
     hits = [] if general else (store.search(query, 5, scope) or (store.sample(scope, 4) if scope else []))  # explicit choice of files = use them even without a word match
     vh = [] if general else store.voice_hits(f"{q_en} {body.question}", scope)   # sentiment, emotion or tone of conversations = the analysed recordings
     if vh:
@@ -491,7 +495,7 @@ def ask_stream(body: Ask):
     fixes = store.understand(query)[1]
     asked = body.question + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
     mem_hits: list[dict] = []
-    if scope is None and settings.memory_on() and not general:  # earlier answers help with related questions, but not when the user limited the files
+    if scope is None and settings.memory_on() and not about_me and gate["memory"]:  # (only when the question touches what was learned before, or asks for the memory) earlier answers help with related questions, but not when the user limited the files
         import datetime
         me = store._norm_topic(query)
         for m in store.mem_search(query, 3):
@@ -501,7 +505,7 @@ def ask_stream(body: Ask):
                                  "text": f"(DocBrain's note from {day}, learned from {m['origin']}; may be outdated)\nQ: {m['topic']}\n{m['fact']}"})
         mem_hits = mem_hits[:2]
         hits = hits[:4] + mem_hits
-    use_web = (body.web or web.wants_web(body.question)) and not general
+    use_web = (body.web or web.wants_web(body.question)) and not about_me
     web_hits: list[dict] = []
     if use_web:
         web_hits = web.as_hits(web.search(web.clean_query(query)))
@@ -518,7 +522,9 @@ def ask_stream(body: Ask):
         if q_en:
             yield step("Translating your question", f"{"Hindi or Marathi" if script == "hi" else voice.LANG_NAMES.get(script, script)} to English: {q_en}")
         if general:
-            yield step("Answering directly", "This is about me or a general question, so I did not search your files")
+            yield step("Answering directly", "This is about me or a general question, so I did not search your files" if about_me else "Nothing in your question points at your files or my memory, so I answer like a general AI assistant. Ask me to search your documents or memory whenever you want")
+        elif gate.get("terms") and scope is None:
+            yield step("Matching your files", gate.get("why", ""))
         yield step("Understanding your question", ("Key words: " + ", ".join(terms[:8]) if terms else "No specific key words") + (f". Fixed spelling: {', '.join(f'{a} \u2192 {b}' for a, b in fx.items())}" if fx else ""))
         n_docs = len([d for d in store.list_docs() if scope is None or d["id"] in scope])
         if not general:
@@ -530,7 +536,7 @@ def ask_stream(body: Ask):
             yield ev({"type": "token", "text": msg})
             yield ev({"type": "done", "model": None, "reason": None, "key": None, "tokens": 0, "switched": 0, "skipped": 0, "images": 0, "cited": []})
             return
-        if not hits and not general:
+        if not hits and not general and not use_web:
             yield step("No matching passages", "Nothing in your files matches, so I will answer as a general assistant")
         if mem_hits:
             yield step("Checking my memory", f"{len(mem_hits)} earlier note{'s' if len(mem_hits) > 1 else ''} on related questions")
@@ -545,9 +551,19 @@ def ask_stream(body: Ask):
         meta: dict = {}
         try:
             text = ""
-            for piece in ai.stream_answer(asked, hits, body.history, meta, images):
-                text += piece
-                yield ev({"type": "token", "text": piece})
+            try:
+                if general and not settings.api_key():
+                    raise ai.NoKeys()
+                for piece in ai.stream_answer(asked, hits, body.history, meta, images):
+                    text += piece
+                    yield ev({"type": "token", "text": piece})
+            except Exception:
+                if not general or text:      # a question about DocBrain itself still gets its answer when no AI model can be reached
+                    raise
+                text = ai.offline_general(body.question)
+                yield step("The AI service is busy", "Answering from what DocBrain knows about itself")
+                for i in range(0, len(text), 14):
+                    yield ev({"type": "token", "text": text[i:i + 14]})
             cited = sorted({h["name"] for h in hits if h["name"] in text})
             if settings.tracking_on():
                 store.ev_add("ask", body.question, meta.get("tokens") or 0, int((_t.time() - t_start) * 1000))
@@ -687,7 +703,7 @@ def transcribe_warmup():
 
 
 @app.post("/api/transcribe")
-def transcribe(file: UploadFile = File(...), language: str | None = None, final: bool = False, auto: bool = False):
+def transcribe(file: UploadFile = File(...), language: str | None = None, final: bool = False, auto: bool = False, hint: str | None = None):
     """Speech-to-text for the chat microphone (not stored). Accepts browser recordings (webm/ogg/mp4/wav).
     `language`: hi, gu, en... skips detection; Hindi and Gujarati text comes back in its own script."""
     ext = os.path.splitext(file.filename or "")[1].lower() or ".webm"
@@ -709,7 +725,7 @@ def transcribe(file: UploadFile = File(...), language: str | None = None, final:
         if lang and not auto:
             text = live_stt.transcribe(src, language=lang, final=final).strip()
             return {"text": voice.fix_script(text, lang), "language": lang}
-        text, found = live_stt.transcribe_auto(src, final=final)       # language not chosen: it is found from the audio, and the client keeps it for the next sentences
+        text, found = live_stt.transcribe_auto(src, final=final, **({"hint": hint} if hint in ("gu", "hi") else {}))       # language not chosen: it is found from the audio, and the client keeps it for the next sentences
         text = text.strip()
         return {"text": voice.fix_script(text, found), "language": found}
     except Exception as e:

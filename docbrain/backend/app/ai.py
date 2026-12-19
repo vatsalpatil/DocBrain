@@ -21,7 +21,7 @@ FORMAT_BASE = (
     "audio and video transcribed locally) and also chats normally. FIRST decide what the user is asking. "
     "(A) About their files or data: follow the DATA rules. "
     "(B) General: a greeting, what you can do or how you work, advice, coding, facts, writing, maths, any topic not in their files: IGNORE the excerpts and answer helpfully "
-    "like a normal assistant from your own knowledge, concisely, with no citations and no mention of excerpts. If asked what you can do or about a file type they might give you, "
+    "like a normal assistant from your own knowledge, concisely, with no citations and no mention of excerpts. If the user gives you a name or tells you how to behave (for example to answer to a nickname, or in a language), accept it warmly and follow it for the rest of the conversation. If asked what you can do or about a file type they might give you, "
     "explain: you read those formats, answer with cited sources, tables, KPI cards, charts and diagrams, and can export results as Excel, CSV, Word, PDF and more; "
     "files are added in the Data sources tab or attached in the chat (a video or audio file is transcribed to text first, and its speech becomes searchable). "
     "ABOUT YOURSELF (answer these directly and confidently, never say you do not know or that it is not in the documents): you are DocBrain. "
@@ -130,10 +130,31 @@ _ABOUT = _re.compile(
     r"|\blanguages?\b.{0,30}\b(you|your|docbrain)\b|\b(you|your|docbrain)\b.{0,30}\blanguages?\b"
     r"|\b(can|could|do|does|will) (you|docbrain) (speak|understand|talk|converse|know|support|read|write|translate|hear|listen|help|answer)\b"
     r"|\bare you (an? |the )?(ai|bot|human|real|robot|gpt|chatgpt|claude|llm|assistant|online|there)\b|\bwho (made|built|created|developed) you\b"
+    r"|\b(bhaa?sha+|bhaasa|bhasa|bhashaa)\b.{0,40}\b(sam[a-z]*|bol[a-z]*|aav[a-z]*|aat[a-z]*|jaan[a-z]*|janta|jaante)\b|\b(sam[a-z]*|bol[a-z]*|aav[a-z]*|aat[a-z]*|jaan[a-z]*)\b.{0,40}\b(bhaa?sha+|bhaasa|bhasa)\b"
+    r"|\b(tame|tamne|aap|tum|tu|apne)\b.{0,30}\b(gujarati|gujrati|hindi|marathi|english|angrezi)\b.{0,30}\b(sam[a-z]*|bol[a-z]*|aav[a-z]*|aat[a-z]*|jaan[a-z]*)\b"
     r"|ભાષા.{0,25}(સમજ|બોલ|આવડ)|(સમજ|બોલ|આવડ).{0,25}ભાષા|भाषा.{0,25}(समझ|बोल|आती)|(समझ|बोल).{0,25}भाषा|तुम्ही.{0,20}भाषा|तू.{0,20}भाषा", _re.I)
 
 
 _LOOSE = _re.compile(r"^\W*(which|what|how many) languages?\b[^a-z]*(\w+ ){0,3}\W*$", _re.I)
+
+
+OFFLINE_ABOUT = {
+    "en": "I can speak English, Hindi, Gujarati and Marathi, and I understand and write most other languages in text. I reply in the language you use. By voice (the microphone in the chat, and the Voice Lab) I understand English, Hindi, Gujarati and Marathi speech, can translate it to English and can read the tone and emotion of the voice. I can also answer general questions, and answer from your files with sources.",
+    "hi": "मैं अंग्रेज़ी, हिन्दी, गुजराती और मराठी बोल और समझ सकता हूँ, और टेक्स्ट में ज़्यादातर दूसरी भाषाएँ भी। मैं उसी भाषा में जवाब देता हूँ जिसमें आप पूछते हैं। आवाज़ से (चैट का माइक्रोफ़ोन और Voice Lab) मैं अंग्रेज़ी, हिन्दी, गुजराती और मराठी सुन सकता हूँ, उसे अंग्रेज़ी में अनुवाद कर सकता हूँ और आवाज़ का लहजा और भावना पहचान सकता हूँ।",
+    "gu": "હું અંગ્રેજી, હિન્દી, ગુજરાતી અને મરાઠી બોલી અને સમજી શકું છું, અને લખાણમાં બીજી ઘણી ભાષાઓ પણ. તમે જે ભાષામાં પૂછો તે જ ભાષામાં હું જવાબ આપું છું. અવાજથી (ચેટનું માઇક્રોફોન અને Voice Lab) હું અંગ્રેજી, હિન્દી, ગુજરાતી અને મરાઠી સાંભળી શકું છું, તેનો અંગ્રેજીમાં અનુવાદ કરી શકું છું અને અવાજનો સૂર અને ભાવ ઓળખી શકું છું.",
+}
+OFFLINE_HELLO = {"en": "Hello! I am DocBrain. Ask me anything, or ask about your files and I will answer with sources. I speak English, Hindi, Gujarati and Marathi.",
+                 "hi": "नमस्ते! मैं DocBrain हूँ। कुछ भी पूछिए, या अपनी फ़ाइलों के बारे में पूछिए। मैं अंग्रेज़ी, हिन्दी, गुजराती और मराठी बोल सकता हूँ।",
+                 "gu": "નમસ્તે! હું DocBrain છું. કંઈ પણ પૂછો, અથવા તમારી ફાઇલો વિશે પૂછો. હું અંગ્રેજી, હિન્દી, ગુજરાતી અને મરાઠી બોલી શકું છું."}
+
+
+def offline_general(question: str) -> str:
+    """The answer to a greeting or a question about DocBrain itself when no AI model can be reached (limit used up, no key): it is known without one."""
+    lang = ("gu" if _re.search(r"[઀-૿]", question) or _re.search(r"\b(tame|tamne|cho|chho|che|chhe|samjho|su|shu|kem)\b", question, _re.I)       # Gujarati letters, or Gujarati typed in English letters
+            else "hi" if _re.search(r"[ऀ-ॿ]", question) or _re.search(r"\b(aap|samajhte|samajhta|hain|bolte|kaun|kya|namaste)\b", question, _re.I) else "en")
+    if _GREET.match(question):
+        return OFFLINE_HELLO[lang]
+    return OFFLINE_ABOUT[lang]
 
 
 def is_general(*texts: str) -> bool:
@@ -212,6 +233,14 @@ def plan_models(question, hits, history, images) -> list[dict]:
     return plan or [{"id": settings.model(), "reason": "model catalogue unavailable"}]
 
 
+FIRST_TOKEN_S = 20     # seconds a model may take to start answering before the next one is tried
+TOTAL_WAIT_S = 75      # seconds in all before giving up with a clear message
+
+
+class _Slow(Exception):
+    pass
+
+
 # model-specific problems: this model cannot serve the request, so try the next model (keys are fine)
 MODEL_FAULT = {400, 404, 422, 502, 503}
 
@@ -239,14 +268,18 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
     if not keys:
         raise NoKeys()
     last, auth_fail = None, 0
+    t_all = time.time()
     for choice in plan_models(question, hits, history, images):
+        if time.time() - t_all > TOTAL_WAIT_S:
+            break                                   # tried long enough: say so instead of leaving the person waiting minutes
         key_hits = 0
         for k in settings.candidates():
             usage = {}
             produced = False
             nothink = _NoThink()
             try:
-                with httpx.stream("POST", URL, timeout=120, headers={"Authorization": f"Bearer {k['key']}"},
+                t0 = time.time()
+                with httpx.stream("POST", URL, timeout=httpx.Timeout(10, read=FIRST_TOKEN_S + 5), headers={"Authorization": f"Bearer {k['key']}"},
                                   json={"model": choice["id"], "stream": True, "usage": {"include": True}, "messages": msgs,
                                         "max_tokens": MAX_TOKENS_RICH if needs_rich(question, hits) else MAX_TOKENS_QUICK, "temperature": 0, "top_p": 1, "seed": 7,
                                         "reasoning": {"effort": "low"}}) as r:
@@ -255,6 +288,8 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
                         r.raise_for_status()
                     meta.update(key=k["label"], model=choice["id"], reason=choice["reason"])
                     for line in r.iter_lines():
+                        if not produced and time.time() - t0 > FIRST_TOKEN_S:
+                            raise _Slow()           # a busy free model: waiting longer is slower than trying the next one
                         if not line.startswith("data:"):
                             continue
                         data = line[5:].strip()
@@ -283,6 +318,11 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
                     meta["skipped"] = meta.get("skipped", 0) + 1
                     break
                 return
+            except (_Slow, httpx.TimeoutException):
+                if produced:
+                    raise
+                meta["skipped"] = meta.get("skipped", 0) + 1
+                break                               # this model did not start answering in time: next model
             except httpx.HTTPStatusError as e:
                 code = e.response.status_code
                 last = e

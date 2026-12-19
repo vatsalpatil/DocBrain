@@ -50,9 +50,11 @@ def decide(probs: dict, gu_text: str, hi_text: str, en_text: str = "") -> tuple[
     probs: Whisper's probabilities restricted to those four; gu_text / hi_text / en_text: what the Gujarati, the Hindi and the English model wrote for the start of the recording.
     Whisper alone cannot tell short Gujarati, Hindi and Marathi apart (it calls Gujarati "Hindi" with 90 % certainty), so the words each specialist model writes decide:
     Gujarati speech gives fluent Gujarati from the Gujarati model and Gujarati words even in the Hindi model's letters; Hindi speech gives fluent Hindi and Hindi words in the Gujarati model's letters."""
-    if probs.get("en", 0) >= 0.03 and hits_en(en_text) >= 0.4:      # English is acoustically distinct, so Whisper's English share is reliable; the English model must also write real English
-        return "en", {"en": 1.0, "margin": 1.0, "runner_up": "hi"}
     ev_gu = hits(gu_text, GU) + hits(hi_text, GU_IN_DEVA) - hits(gu_text, HI_IN_GU)
+    # English: Whisper gives it a real share AND the English model writes real English AND the Gujarati model does not find fluent Gujarati.
+    # (Forcing English on Gujarati speech that contains English words like "data summarize" also gives clean English, because it translates: the Gujarati words decide.)
+    if probs.get("en", 0) >= 0.03 and hits_en(en_text) >= 0.4 and ev_gu < 0.15:
+        return "en", {"en": 1.0, "margin": 1.0, "runner_up": "hi"}
     ev_hi = hits(hi_text, HI) - hits(hi_text, GU_IN_DEVA) + hits(gu_text, HI_IN_GU)
     ev_mr = hits(hi_text, MR)                      # Marathi words in the Hindi model's Devanagari output
     mr_marks = hits(hi_text, MR_ONLY) - hits(hi_text, HI_ONLY)

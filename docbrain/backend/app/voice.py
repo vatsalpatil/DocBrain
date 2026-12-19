@@ -371,7 +371,7 @@ def model_that_fits(language: str | None, accuracy: str | None, free_mb: float |
 MODELS = {
     "low": {"gu": "gu", "hi": "hi-fast", "mr": "large-v3-turbo", "en": "base"},
     "medium": {"gu": "gu", "hi": "hi", "mr": "large-v3-turbo", "en": "small"},        # Gujarati: the small tuned model with a wider search (turbo was less accurate on Gujarati in our tests)
-    "high": {"gu": "large-v3", "hi": "hi", "mr": "large-v3", "en": "large-v3"},
+    "high": {"gu": "gu", "hi": "hi", "mr": "large-v3", "en": "large-v3"},        # Gujarati: the tuned model is both faster and more accurate than large-v3 (it wrote "ઓર્ડર સમયસર", large-v3 "ઓડર સમેસર"); High gives it the widest search
 }
 
 
@@ -389,7 +389,7 @@ def pick_model(language: str | None, accuracy: str | None) -> str:
     if lang == "mr" and stt_models.has_local("mr-small"):
         return "mr-small"                 # the tuned Marathi model beats the big general one (character errors 17 percent against 29), at every level
     if lang == "gu" and stt_models.has_local("gu-medium") and lv != "low":
-        return "large-v3" if lv == "high" else "gu-medium"       # High prefers the largest model; it steps down to the tuned medium one when memory is short
+        return "gu-medium"                # the tuned medium model is the most accurate for Gujarati at Medium and High (large-v3 was slower and less accurate)
     if lang == "mr" and os.getenv("DOCBRAIN_MR_MODEL") and lv != "low":
         return "mr"                       # a Marathi model tuned for the language, when one is configured
     return MODELS[lv][lang]

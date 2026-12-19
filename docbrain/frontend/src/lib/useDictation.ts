@@ -122,7 +122,8 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
       try {
         if (Date.now() - (x.t0 ?? 0) < 700) throw new Error('That was too short. Hold on a little longer while you speak.')
         last.current = new Blob(x.chunks, { type: mime })
-        const { text, silent, language } = await transcribe(last.current, langRef.current, true)
+        const { text, silent, language } = await transcribe(last.current, langRef.current, true, localStorage.getItem('docbrain.lastSpoken') || '')
+        if (language && ['gu', 'hi', 'en', 'mr'].includes(language)) localStorage.setItem('docbrain.lastSpoken', language)
         if (!x.muted && text) { cb.current(text.trim()); setHeard(language || (langRef.current !== 'auto' ? langRef.current : '')) }
         else if (!x.muted && (silent || (x.peak ?? 0) <= 3)) setError('No sound was picked up. Check that your microphone is not muted, then try again.')
         else if (!x.muted) setError('No words were recognised. Speak a little closer to the microphone and try again.')
@@ -136,7 +137,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const retry = useCallback(async (l: string) => {
     if (!last.current || busy) return
     setBusy(true); setError('')
-    try { const { text, language } = await transcribe(last.current, l, true); if (text) { cb.current(text.trim()); setHeard(language || l) } else setError('No words were recognised in that language.') }
+    try { const { text, language } = await transcribe(last.current, l, true); if (text) { cb.current(text.trim()); setHeard(language || l); localStorage.setItem('docbrain.lastSpoken', l) } else setError('No words were recognised in that language.') }
     catch (e) { setError((e as Error).message) }
     setBusy(false)
   }, [busy])
