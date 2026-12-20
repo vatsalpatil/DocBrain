@@ -49,8 +49,6 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
   useEffect(() => { localStorage.setItem('docbrain.dictLang', dictLang) }, [dictLang])
   const dict = useDictation((t) => setQ(`${baseRef.current}${baseRef.current && t ? ' ' : ''}${t}`), dictLang)
   const area = useRef<HTMLTextAreaElement>(null)
-  // the box always shows at least 3 lines, grows with what is typed or dictated and keeps one spare line of room below the text (up to about 12 lines, then it scrolls)
-  useEffect(() => { const a = area.current; if (a) { a.style.height = 'auto'; a.style.height = `${Math.min(Math.max(a.scrollHeight + 20, 84), 260)}px` } }, [q])
   const abort = useRef<AbortController | null>(null)
   const msgsRef = useRef<Msg[]>([])
   msgsRef.current = msgs
@@ -75,6 +73,8 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
 
   type Att = { key: number; name: string; thumb?: string; id?: number; state: 'uploading' | 'ok' | 'failed' }
   const [atts, setAtts] = useState<Att[]>([])
+  // the box always shows at least 3 lines, grows with what is typed or dictated and keeps one spare line of room below the text (up to about 12 lines, then it scrolls); a little more room still when files or pictures are attached
+  useEffect(() => { const a = area.current; if (a) { a.style.height = 'auto'; a.style.height = `${Math.min(Math.max(a.scrollHeight + 20, atts.length ? 108 : 84), 260)}px` } }, [q, atts.length])
   /** Attach: show each file as a chip in the box right away (image thumbnail or file icon), upload in the background. */
   async function attach(files: FileList | File[]) {
     const list = Array.from(files)
@@ -227,10 +227,10 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       )}
       <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className={cn('glass mb-2 flex flex-wrap items-end gap-2 rounded-2xl border p-2 transition focus-within:border-primary', dict.active ? 'border-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_25%,transparent)]' : 'border-border')}>
         {!!atts.length && (
-          <div className="flex w-full flex-wrap gap-2 px-1 pt-1">
+          <div className="flex w-full flex-wrap gap-3 px-1 pb-1 pt-2">
             {atts.map((a) => (
-              <div key={a.key} title={a.name} className={cn('group/att relative flex items-center gap-2 overflow-hidden rounded-xl border bg-muted/60 text-xs', a.thumb ? 'size-16 justify-center' : 'max-w-[14rem] py-1.5 pl-2 pr-7', a.state === 'failed' ? 'border-red-400/70' : 'border-border')}>
-                {a.thumb ? <img src={a.thumb} alt={a.name} className="size-full object-cover" /> : <><FileText className="size-4 shrink-0 text-accent" /><span className="truncate">{a.name}</span></>}
+              <div key={a.key} title={a.name} className={cn('group/att relative flex items-center gap-2 overflow-hidden rounded-xl border bg-muted/60 text-xs', a.thumb ? 'size-28 justify-center rounded-2xl' : 'min-h-14 max-w-[16rem] py-2.5 pl-3 pr-8 text-sm', a.state === 'failed' ? 'border-red-400/70' : 'border-border')}>
+                {a.thumb ? <img src={a.thumb} alt={a.name} className="size-full object-cover" /> : <><FileText className="size-5 shrink-0 text-accent" /><span className="line-clamp-2 break-all">{a.name}</span></>}
                 {a.state === 'uploading' && <span className="absolute inset-0 grid place-items-center bg-black/40"><Loader2 className="size-4 animate-spin text-white" /></span>}
                 {a.state === 'failed' && <span className="absolute inset-x-0 bottom-0 bg-red-500/80 text-center text-[10px] text-white">failed</span>}
                 <button type="button" aria-label={`Remove ${a.name}`} onClick={() => unattach(a)} className="absolute right-1 top-1 grid size-5 place-items-center rounded-full bg-black/60 text-white opacity-90 hover:bg-black"><X className="size-3" /></button>
