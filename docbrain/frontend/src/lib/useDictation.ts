@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { transcribe, warmupSTT } from '@/api'
+import { Segmenter, toWav16k } from '@/lib/liveChunks'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Phase = 'idle' | 'listening' | 'finishing'
@@ -25,12 +26,16 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const [busy, setBusy] = useState(false)
   const [eta, setEta] = useState({ left: 0, pct: 0 })      // while converting: seconds left (counts DOWN) and how far along, from an estimate that learns how fast this server is
   const last = useRef<Blob | null>(null)
+  // live conversion: each sentence is sent as soon as the speaker pauses, so little is left to do when Done is pressed
+  const live = useRef<{ seg?: Segmenter; proc?: ScriptProcessorNode; seq: number; texts: string[]; pending: number; lang: string; lastLen: number; waiters: (() => void)[] }>({ seq: 0, texts: [], pending: 0, lang: '', lastLen: 2, waiters: [] })
   const cb = useRef(onText); cb.current = onText
   const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; inflight_n: number; lang: string; langVotes: Record<string, number>; committed: string; interim: string; finalSeq: number; endSegment?: () => Promise<void>; restarts: number; muted: boolean; engine: string | null; t0?: number; peak?: number }>({ chunks: [], timers: [], running: false, inflight: false, inflight_n: 0, lang: '', langVotes: {}, committed: '', interim: '', finalSeq: 0, restarts: 0, muted: false, engine: null })
 
   const cleanup = useCallback(() => {
     const x = s.current
     x.timers.forEach((t) => window.clearInterval(t)); x.timers = []
+    try { live.current.proc?.disconnect() } catch { /* already gone */ }
+    live.current.proc = undefined; live.current.seg = undefined
     x.stream?.getTracks().forEach((t) => t.stop()); x.ctx?.close().catch(() => {})
     x.stream = undefined; x.ctx = undefined; x.rec = undefined; x.mr = undefined; x.chunks = []; x.running = false; x.inflight = false; x.engine = null
     setAnalyser(null); setEngine(null); setPhase('idle'); setSeconds(0)
@@ -49,6 +54,28 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     x.mr = mr
     mr.ondataavailable = (e) => e.data.size && x.chunks.push(e.data)
     mr.start(500)
+    const L = live.current
+    L.seq = 0; L.texts = []; L.pending = 0; L.lang = ''; L.lastLen = 2; L.waiters = []; L.seg = undefined
+    const ctx = x.ctx
+    if (ctx && x.stream && typeof ctx.createScriptProcessor === 'function') {
+      try {
+        const emit = () => { if (!x.muted) cb.current(L.texts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()) }
+        const send = (pcm: Float32Array[], secs: number) => {
+          const n = L.seq++; L.pending++; L.lastLen = secs
+          const attempt = (left: number): Promise<{ text: string; language?: string }> =>
+            transcribe(toWav16k(pcm, ctx.sampleRate), langRef.current, true, L.lang || localStorage.getItem('docbrain.lastSpoken') || '').catch((e) => (left > 0 ? attempt(left - 1) : Promise.reject(e)))
+          void attempt(1).then((r) => {
+            L.texts[n] = (r.text || '').trim()
+            if (r.text && r.language && ['gu', 'hi', 'en', 'mr'].includes(r.language) && langRef.current === 'auto') L.lang = r.language
+          }).catch(() => { L.texts[n] = '' }).finally(() => { L.pending--; emit(); if (L.pending === 0) L.waiters.splice(0).forEach((w) => w()) })
+        }
+        L.seg = new Segmenter(ctx.sampleRate, send)
+        const proc = ctx.createScriptProcessor(4096, 1, 1)
+        ctx.createMediaStreamSource(x.stream).connect(proc); proc.connect(ctx.destination)       // (it writes no sound: the output stays silent)
+        proc.onaudioprocess = (e) => L.seg?.push(new Float32Array(e.inputBuffer.getChannelData(0)))
+        L.proc = proc
+      } catch { L.seg = undefined }                    // no live capture here: the whole recording is converted once Done is pressed, as before
+    }
   }, [])
 
   const startBrowser = useCallback((Ctor: any) => {
@@ -115,6 +142,26 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     if (!x.running) return
     x.running = false
     if (x.engine === 'browser' && x.rec) { setPhase('finishing'); try { x.rec.stop() } catch { cleanup() }; window.setTimeout(cleanup, 1500); return }
+    const L = live.current
+    if (x.engine === 'whisper' && L.seg) {
+      setPhase('finishing'); setSeconds(0); setEta({ left: 2, pct: 0 })
+      await new Promise((r) => window.setTimeout(r, 400))      // keep listening a moment so the last word is not cut off
+      const segm = L.seg
+      if (segm.seconds < 0.7) { if (!x.muted) setError('That was too short. Hold on a little longer while you speak.'); cleanup(); return }
+      segm.flush()
+      const factor = Math.min(4, Math.max(0.5, Number(localStorage.getItem('docbrain.sttFactor')) || 1))
+      const base = L.pending ? (2.5 + 0.6 * L.lastLen) + 3.5 * (L.pending - 1) : 0.4, est = base * factor, t1 = Date.now()
+      setEta({ left: est, pct: 0 })
+      const tm = window.setInterval(() => { const el = (Date.now() - t1) / 1000; setEta({ left: Math.max(0, est - el), pct: Math.min(0.96, el / Math.max(est, 0.1)) }) }, 200); x.timers.push(tm)
+      if (L.pending) await new Promise<void>((res) => L.waiters.push(res))
+      if (L.pending === 0 && base > 1) localStorage.setItem('docbrain.sttFactor', String(Math.min(4, Math.max(0.5, 0.5 * factor + 0.5 * ((Date.now() - t1) / 1000 / base)))))
+      last.current = toWav16k(segm.everything, x.ctx?.sampleRate ?? 48000)
+      const text = L.texts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
+      if (!x.muted && text) { cb.current(text); setHeard(L.lang || (langRef.current !== 'auto' ? langRef.current : '')); if (L.lang) localStorage.setItem('docbrain.lastSpoken', L.lang) }
+      else if (!x.muted && (x.peak ?? 0) <= 3) setError('No sound was picked up. Check that your microphone is not muted, then try again.')
+      else if (!x.muted) setError('No words were recognised. Speak a little closer to the microphone and try again.')
+      cleanup(); return
+    }
     if (x.engine === 'whisper' && x.mr && x.mr.state !== 'inactive') {
       setPhase('finishing'); setSeconds(0); setEta({ left: 3, pct: 0 })
       const mime = x.mr.mimeType || 'audio/webm'
