@@ -13,7 +13,7 @@ from faster_whisper.audio import decode_audio
 
 from app import voice, whisper_worker as W
 
-PREFIX = {"h": "hi", "e": "en", "s": "gu"}
+PREFIX = {"h": "hi", "e": "en", "s": "gu", "b": "hi", "g": "gu"}
 
 
 def expected(name: str) -> str:

@@ -105,16 +105,17 @@ def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = 
         return None, ["gu"], {}
     g = texts["gu"]; gu_net = hits_gu(g); words = len(g.split())
     bad = sum(1 for w in _tokens(g) if w in HI_IN_GU)
-    if gu_net >= 0.4 and words >= 3 and en < 0.3:                                # fluent Gujarati from the Gujarati model: nobody else needs to listen
+    # The Gujarati model writes HINDI speech in Gujarati letters too, using the Gujarati forms of the little words (મને, કે, છે for मुझे, के, है), so a few Gujarati-looking
+    # little words prove nothing ("मुझे इंडिया के सारे बैंक्स की डिटेल चाहिए" came out as "મને ઇન્ડિયા કે સારે ચાહિયે"). Only a long, plainly Gujarati text ends the check early;
+    # otherwise the Hindi model also writes the sentence and the two are compared.
+    if gu_net >= 0.6 and words >= 5 and bad == 0 and en < 0.3:
         return "gu", [], {"gu_words": round(gu_net, 2)}
-    if hint == "gu" and sticky and words >= 2 and bad == 0 and en < 0.3:        # a Gujarati dictation stays Gujarati unless the words prove otherwise
+    if hint == "gu" and sticky and words >= 2 and bad == 0 and en < 0.3:        # a Gujarati dictation (already settled by an earlier sentence) stays Gujarati unless the words prove otherwise
         return "gu", [], {"gu_words": round(gu_net, 2), "sticky": True}
-    if hint == "gu" and gu_net >= 0.2 and words >= 3 and bad == 0 and en < 0.3:   # the last sentence was Gujarati too and these words agree (no Hindi words in Gujarati letters, no English share)
-        return "gu", [], {"gu_words": round(gu_net, 2)}
     need = [m for m in (["hi"] + (["en"] if en >= 0.03 else [])) if m not in texts]
     if need:
         return None, need, {}
     best, scores = decide(probs, texts["gu"], texts["hi"], texts.get("en", ""))
-    if hint in ("gu", "hi") and best != hint and scores.get("runner_up") == hint and scores.get("margin", 1) < (0.6 if sticky else 0.35):
-        best = hint                                                              # a close call goes to the language of the sentence before
+    if sticky and hint in ("gu", "hi") and best != hint and scores.get("runner_up") == hint and scores.get("margin", 1) < 0.6:
+        best = hint                                                              # inside one dictation, a close call goes to the language of the sentences before (the first sentence of a dictation is judged on its own words)
     return best, [], scores

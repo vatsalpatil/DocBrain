@@ -440,5 +440,145 @@
   "gu": "મારા સારા",
   "hi": "मला डेटा सा सारांश दिया",
   "en": "I am Saranshya from Data."
+ },
+ {
+  "name": "hb_b0",
+  "expected": "hi",
+  "probs": {
+   "en": 0.027,
+   "hi": 0.973,
+   "gu": 0.0,
+   "mr": 0.0
+  },
+  "gu": "મને ઇન્ડિયા કે સારે ચાહિયે",
+  "hi": "मुझे इंडिया के सारे बैंक्स की डिपेयज चाहिए विद्दीन चौबीस अवर्जन",
+  "en": "I want to take all the banks of India with me in 24 hours."
+ },
+ {
+  "name": "hb_b1",
+  "expected": "hi",
+  "probs": {
+   "en": 0.046,
+   "hi": 0.953,
+   "gu": 0.0,
+   "mr": 0.001
+  },
+  "gu": "મુઝે કંપની રિપોર્ટ વાર્તા",
+  "hi": "मुझे इस कंपनी की रिपोर्ट चाहिए कल सुबह तक",
+  "en": "I want the company's report till tomorrow morning."
+ },
+ {
+  "name": "hb_b2",
+  "expected": "hi",
+  "probs": {
+   "en": 0.005,
+   "hi": 0.994,
+   "gu": 0.0,
+   "mr": 0.0
+  },
+  "gu": "ત્યાં મુઝે સારે ક અસ્મર કી લિસ્ટ દે સકતે હૈ",
+  "hi": "क्या आप मुझे सारे कस्मर्स की लिस्ट दे सकते हैं?",
+  "en": "Can you give me the list of all the customers?"
+ },
+ {
+  "name": "hb_b3",
+  "expected": "hi",
+  "probs": {
+   "en": 0.005,
+   "hi": 0.995,
+   "gu": 0.0,
+   "mr": 0.0
+  },
+  "gu": "મને ડાઉનલોડ કરના હૈ",
+  "hi": "मुझे यह डाटा एक्सेल में डाउनलोड करना है",
+  "en": "I have to download the data in Excel."
+ },
+ {
+  "name": "gh_g0",
+  "expected": "gu",
+  "probs": {
+   "en": 0.048,
+   "hi": 0.611,
+   "gu": 0.243,
+   "mr": 0.098
+  },
+  "gu": "આ સંસ્થામાં મુક્તિ માટે મને બહુ પ્રયત્ન કરવો પડશે",
+  "hi": "असंस्थामा मुक्ति माटे, मने बहु प्रयत्न कर हो पड़ से।",
+  "en": "I will try to free myself from this system."
+ },
+ {
+  "name": "gh_g1",
+  "expected": "gu",
+  "probs": {
+   "en": 0.019,
+   "hi": 0.842,
+   "gu": 0.121,
+   "mr": 0.017
+  },
+  "gu": "જેનાથી હું ખરાબ કામ છોડી શકું અને મારું લક્ષ્ય પૂરું કરી શકું",
+  "hi": "जेना की हूँ खराब काम छोड़ी शकू अनिल मारू लक्ष्य पूर्व करी शकू",
+  "en": "who can do bad things and fulfill my goal.",
+  "hint": "gu",
+  "sticky": true
+ },
+ {
+  "name": "gh_g2",
+  "expected": "gu",
+  "probs": {
+   "en": 0.006,
+   "hi": 0.99,
+   "gu": 0.003,
+   "mr": 0.001
+  },
+  "gu": "મને આજથી બહુ સારા કામ કરવાની જરૂર છે",
+  "hi": "मैंने आज भी बहुत सारा काम करवानी जरूरी छे",
+  "en": "I still have a lot of work to do.",
+  "hint": "gu",
+  "sticky": true
+ },
+ {
+  "name": "gh_g3",
+  "expected": "gu",
+  "probs": {
+   "en": 0.004,
+   "hi": 0.946,
+   "gu": 0.049,
+   "mr": 0.001
+  },
+  "gu": "નહીં તો મારું જીવન આમ જ વ્યસ્ત થશે",
+  "hi": "नहीं तो मालूम जीवन अमाज व्यर्थ निषेध",
+  "en": "Nain to maru jeevan aam jyadhyas khajashe.",
+  "hint": "gu",
+  "sticky": true
+ },
+ {
+  "name": "gh_g4",
+  "expected": "gu",
+  "probs": {
+   "en": 0.002,
+   "hi": 0.975,
+   "gu": 0.015,
+   "mr": 0.008
+  },
+  "gu": "ઇસ્મત પર ભરોસો રાખો નહીં મહેનત કરવી જ પડે",
+  "hi": "इस मौके पर भरोसा राखा नहीं मेहनत कर बीच पड़े",
+  "en": "not the faith and the anger of the Lord.",
+  "hint": "gu",
+  "sticky": true
+ },
+ {
+  "name": "gh_g5",
+  "expected": "gu",
+  "probs": {
+   "en": 0.036,
+   "hi": 0.956,
+   "gu": 0.003,
+   "mr": 0.005
+  },
+  "gu": "મુશ્કેલ સમયમાં હિંમતના હારદી જોડી",
+  "hi": "मुश्किल समय मां हिम्मत न हार भी जुड़े",
+  "en": "Mushkin Samay Maa Himmat Na Harvi Jolay",
+  "hint": "gu",
+  "sticky": true
  }
 ]

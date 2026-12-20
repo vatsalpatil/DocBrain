@@ -1359,12 +1359,12 @@ def test_language_decision_on_recorded_clips():
     import json, os
     from app import langid
     rows = json.load(open(os.path.join(os.path.dirname(__file__), "voice_fixture.json"), encoding="utf-8"))
-    assert len(rows) >= 30
+    assert len(rows) >= 40
     wrong, steps = [], []
     for r in rows:
         texts: dict = {}
         for _ in range(4):                                  # the worker asks for models one by one; the answer comes from the same function
-            lang, need, _s = langid.next_step(r["probs"], texts)
+            lang, need, _s = langid.next_step(r["probs"], texts, r.get("hint"), bool(r.get("sticky")))
             if lang:
                 break
             for k in need:
