@@ -35,7 +35,7 @@ function Step({ n, title, hint, children }: { n: number; title: string; hint?: s
  *  the tone of voice, emotion and sentiment over time, a summary and action items. */
 export function VoiceLab({ docs, onSaved, onAskDoc }: { docs: Doc[]; onSaved: () => void; onAskDoc: (docId: number, q: string) => void }) {
   const [lang, setLang] = useState(() => localStorage.getItem('docbrain.voiceLang') || 'auto')
-  const [level, setLevel] = useState<Level>(() => (['low', 'medium', 'high'].includes(localStorage.getItem('docbrain.voiceLevel') || '') ? localStorage.getItem('docbrain.voiceLevel') : 'high') as Level)
+  const [level, setLevel] = useState<Level>(() => (['low', 'medium', 'high'].includes(localStorage.getItem('docbrain.voiceLevel') || '') ? localStorage.getItem('docbrain.voiceLevel') : 'medium') as Level)
   useEffect(() => { localStorage.setItem('docbrain.voiceLevel', level) }, [level])
   const [translate, setTranslate] = useState(true)
   const [save, setSave] = useState(true)

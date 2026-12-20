@@ -152,7 +152,7 @@ def _live_model(language: str | None, final: bool) -> str | None:
     # Gujarati: the tuned small model, always. The big general model (large-v3) was slightly fuller but took 40-60 s per sentence here, because loading it
     # pushes the other speech models out of memory and they all reload on the next request; a person talking to a chat box will not wait that long.
     if language == "gu":
-        return "gu-medium" if final and stt_models.has_local("gu-medium") else "gu"
+        return "gu"                       # always the small tuned model: the tuned medium one (installed on the server) took 22 s for an 8 s sentence, the small one 5 s, and the phrase-by-phrase conversion keeps the small one accurate
     if language == "mr":
         return "mr-small" if stt_models.has_local("mr-small") else "mr"
     if language == "hi":

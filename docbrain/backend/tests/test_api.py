@@ -1203,7 +1203,7 @@ def test_tuned_local_models_are_used_when_installed_and_cpu_threads_follow_spare
     monkeypatch.setattr(stt_models, "has_local", lambda name: False)
     assert voice.pick_model("gu", "medium") == "gu" and voice.pick_model("mr", "high") == "large-v3"
     monkeypatch.setattr(stt_models, "has_local", lambda name: True)
-    assert voice.pick_model("gu", "medium") == "gu-medium" and voice.pick_model("gu", "high") == "gu-medium" and voice.pick_model("gu", "low") == "gu"
+    assert voice.pick_model("gu", "medium") == "gu" and voice.pick_model("gu", "high") == "gu-medium" and voice.pick_model("gu", "low") == "gu"
     assert voice.pick_model("mr", "low") == "mr-small" and voice.pick_model("mr", "high") == "mr-small"     # the tuned Marathi model is best at every level
     assert voice.model_that_fits("gu", "high", free_mb=1800)[0] == "gu-medium"      # a server with little free memory gets the tuned medium model, not the 4 GB one
     assert 1 <= whisper_worker._spare_threads() <= 8
