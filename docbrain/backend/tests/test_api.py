@@ -1405,3 +1405,20 @@ def test_a_gujarati_dictation_stays_in_gujarati_letters_sentence_after_sentence(
     texts = {"gu": "કિસ્મત પર ભરોસો", "hi": "किस्मत पर भरोसा रखो मेहनत करनी पड़ेगी"}
     best = langid.next_step(quiet, texts, "gu", False)[0]
     assert best in ("gu", "hi")
+
+
+def test_speech_is_cut_into_phrases_at_pauses_even_in_a_noisy_room():
+    """The Gujarati and Hindi models wrote only the first sentence (or skipped the middle one) when a stretch held two sentences; each phrase now gets its own pass.
+    Pauses are found relative to the room's own noise, not an absolute level, so a noisy room works too."""
+    import numpy as np
+    from app import whisper_worker as W
+    rng = np.random.default_rng(1)
+    x = (rng.standard_normal(16000 * 9) * 0.01).astype("float32")                      # room noise
+    for a, b in ((0.0, 3.0), (3.5, 6.2), (6.8, 9.0)):                                  # three phrases with pauses of 0.5 and 0.6 s between them
+        x[int(a * 16000):int(b * 16000)] += (0.2 * np.sin(np.arange(int((b - a) * 16000)) / 6)).astype("float32")
+    pieces = W._split(x)
+    assert len(pieces) == 3 and all(1.4 <= len(p) / 16000 <= 7.7 for _o, p in pieces)
+    assert abs(pieces[1][0] - 3.25) < 0.4 and abs(pieces[2][0] - 6.5) < 0.4
+    assert len(W._split(x[: 16000 * 2])) == 1
+    quiet = (rng.standard_normal(16000 * 6) * 0.2).astype("float32")                    # speech barely above the noise: no pauses to find, no pieces invented
+    assert len(W._split(quiet)) == 1

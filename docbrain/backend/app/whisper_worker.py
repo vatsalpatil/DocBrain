@@ -82,26 +82,53 @@ def _bad(text: str, lang: str | None) -> bool:
 
 INDIC = ("gu", "hi", "mr")
 MAX_PIECE_S = 7.0
+PAUSE_S = 0.28          # a silence this long ends a phrase
+MIN_PIECE_S = 1.4       # (never leave a stray piece shorter than this)
 
 
 def _split(x, max_s: float = MAX_PIECE_S) -> list:
-    """[(offset in seconds, samples)] pieces of at most `max_s`, cut where the speaker is quietest (a pause between words).
-    Whisper writes Gujarati, Hindi and Marathi letters as several byte tokens each, so a long stretch runs into the model's length limit and the END OF THE SENTENCE IS CUT OFF
-    in the middle of a letter (a broken character, last words missing). Short pieces never reach that limit."""
+    """[(offset in seconds, samples)]: the recording cut into phrases at its pauses.
+    Why: (1) the tuned Gujarati/Hindi/Marathi models stop writing after the FIRST sentence of a stretch that holds two ("તમે કઈ ભાષામાં બોલી શકો છો? મને એ ભાષા બોલો…" came out
+    as the first half only), so every pause of PAUSE_S ends a piece; (2) their letters take several byte tokens each, so a long stretch also runs into the model's length limit
+    and ends in a broken letter, so no piece is longer than `max_s` (cut at its quietest moment)."""
     import numpy as np
     sr = 16000
-    if len(x) <= max_s * sr * 1.1:
-        return [(0.0, x)]
     hop = sr // 50                                   # 20 ms frames
     n = len(x) // hop
+    if n < 10:
+        return [(0.0, x)]
     e = (x[: n * hop].reshape(n, hop) ** 2).mean(axis=1)
-    e = np.convolve(e, np.ones(5) / 5, mode="same")  # smooth: a pause, not one quiet frame
-    out, start = [], 0
-    while len(x) - start > max_s * sr * 1.1:
-        lo, hi = start // hop + int(max_s * 0.55 * 50), start // hop + int(max_s * 50)
-        cut = (lo + int(np.argmin(e[lo:hi]))) * hop
-        out.append((start / sr, x[start:cut])); start = cut
-    out.append((start / sr, x[start:]))
+    db = 10 * np.log10(np.convolve(e, np.ones(3) / 3, mode="same") + 1e-12)
+    floor, loud = float(np.percentile(db, 10)), float(np.percentile(db, 90))
+    quiet = db < floor + 0.35 * (loud - floor) if loud - floor >= 12 else np.zeros(n, dtype=bool)      # near the room's own noise level: a pause (nothing to find when speech barely rises above the noise)
+    cuts, i = [], 0
+    while i < n:                                      # the middle of every silence of at least PAUSE_S
+        if quiet[i]:
+            j = i
+            while j < n and quiet[j]:
+                j += 1
+            if (j - i) * hop >= PAUSE_S * sr and i > 0 and j < n:
+                cuts.append((i + j) // 2 * hop)
+            i = j
+        else:
+            i += 1
+    bounds = [0] + cuts + [len(x)]
+    pieces = []
+    for a_, b_ in zip(bounds, bounds[1:]):
+        if pieces and (b_ - a_) < MIN_PIECE_S * sr:   # a very short stretch joins the one before it
+            pieces[-1] = (pieces[-1][0], b_)
+        else:
+            pieces.append((a_, b_))
+    if len(pieces) > 1 and (pieces[0][1] - pieces[0][0]) < MIN_PIECE_S * sr:
+        pieces[1] = (pieces[0][0], pieces[1][1]); pieces.pop(0)
+    out = []
+    for a_, b_ in pieces:                             # still too long: cut at the quietest moment
+        start = a_
+        while b_ - start > max_s * sr * 1.1:
+            lo, hi = start // hop + int(max_s * 0.55 * 50), start // hop + int(max_s * 50)
+            cut = (lo + int(np.argmin(db[lo:hi]))) * hop
+            out.append((start / sr, x[start:cut])); start = cut
+        out.append((start / sr, x[start:b_]))
     return out
 
 
