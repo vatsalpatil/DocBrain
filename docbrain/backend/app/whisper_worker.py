@@ -200,28 +200,19 @@ class Engine:
         z = sum(probs.values()) or 1.0
         probs = {k: v / z for k, v in probs.items()}
         top = max(probs, key=probs.get)
-        scores: dict = {}
-        if top == "en" and probs["en"] >= 0.75:       # clearly English (the base model puts English speech at 0.83 to 1.0 and Gujarati, Hindi and Marathi at 0.46 or less): nothing else to check. For Hindi, Gujarati and Marathi Whisper alone is NOT trusted: it called short Gujarati "Hindi" with 90 % certainty
-            return {"language": top, "probs": probs, "scores": scores, "confident": True}
         from app import langid
         clip = audio[: 16000 * 15]
-        text = {}
+        text: dict = {}
         whole = len(audio) <= 16000 * 15
-
-        def write(key, name, lang):
-            text[key] = _decode(self.get(name), clip, {"beam": 1}, lambda _m: None, False, lang)["text"]
-        write("gu", "gu", "gu")
-        # Gujarati speech makes the Gujarati model write fluent Gujarati with real Gujarati words; when that is plain, no further model needs to listen
-        gu_net = langid.hits(text["gu"], langid.GU) - langid.hits(text["gu"], langid.HI_IN_GU)
-        if gu_net >= 0.3 and len(text["gu"].split()) >= 2 and probs["en"] < 0.5:
-            return {"language": "gu", "probs": probs, "scores": {"gu_words": round(gu_net, 2)}, "confident": True, "runner_up": None, "texts": text, "whole": whole}
-        write("hi", "hi-fast", "hi")
-        if probs["en"] >= 0.03:       # English is acoustically distinct: Whisper's own share is enough to rule it out
-            write("en", "small", "en")
-        else:
-            text["en"] = ""
-        best, scores = langid.decide(probs, text["gu"], text["hi"], text["en"])
-        return {"language": best, "probs": probs, "scores": scores, "confident": scores.get("margin", 0) >= 0.35, "runner_up": scores.get("runner_up"),
+        models = {"gu": ("gu", "gu"), "hi": ("hi-fast", "hi"), "en": ("small", "en")}
+        while True:
+            best, need, scores = langid.next_step(probs, text)       # the decision itself lives in langid.py, where it is tested on recorded clips
+            if best:
+                break
+            for key in need:
+                name, lang = models[key]
+                text[key] = _decode(self.get(name), clip, {"beam": 1}, lambda _m: None, False, lang)["text"]
+        return {"language": best, "probs": probs, "scores": scores, "confident": best == "en" or scores.get("margin", 1) >= 0.35 or "gu_words" in scores, "runner_up": scores.get("runner_up"),
                 "texts": text, "whole": whole}       # `texts` covers the whole recording when `whole`: a short dictation needs no second pass
 
     def translate(self, texts: list[str], lang: str, small: bool = False) -> list[str]:

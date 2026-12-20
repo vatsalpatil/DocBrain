@@ -9,7 +9,7 @@ import math
 import re
 
 GU = set("છે છું છો છીએ હતો હતી હતા હતું અને ના ની નો નું નાં માં માટે થી થી પર ને કે કોણ ક્યારે શું કેવી કેવો કેવું આ તે એ એક પણ કરે કરો કરીને કરવા કરી કર્યું થયું થઈ થાય નથી નહીં મને તમને તમે હું અમે આપણે આપો આપ્યા આવ્યા આવે જાય જઈશું બતાવો બતાવીશું કેટલો કેટલી કેટલું આજે કાલે જ તો પછી જે જેમ તેમ વધુ ખૂબ સૌથી સાથે વિશે અથવા બધા દરેક કોઈ તેઓ તેના તેની તેનું તેમની પેલા".split())
-HI = set("है हैं था थी थे हो होता होती होते और से में पर को ने का की के कि यह वह इस उस एक भी तो ही कर करके करना करता करती करते किया गया गई गए रहा रही रहे मैं मुझे हम आप तुम तुम्हें हमें दो दीजिए देना कुछ कोई सब लेकिन क्योंकि अगर जब तब कब कहाँ क्या कौन कैसे कितना कितनी बहुत बात आज कल यहाँ वहाँ साथ लिए वाला वाली वाले चल रहा".split())
+HI = set("मेरा मेरी मेरे नहीं अभी तक मिला मिली कितने कितनी कैसा कैसी कैसे आपको आपका आपकी हमारा हमारी तुम्हारा उनका उनकी इसका इसकी करें करो दीजिए दीजिये बताइए बताओ चाहिए चाहता चाहती सकते सकता सकती जाता जाती जाते है हैं था थी थे हो होता होती होते और से में पर को ने का की के कि यह वह इस उस एक भी तो ही कर करके करना करता करती करते किया गया गई गए रहा रही रहे मैं मुझे हम आप तुम तुम्हें हमें दो दीजिए देना कुछ कोई सब लेकिन क्योंकि अगर जब तब कब कहाँ क्या कौन कैसे कितना कितनी बहुत बात आज कल यहाँ वहाँ साथ लिए वाला वाली वाले चल रहा".split())
 MR = set("आहे आहेत होता होती होते आणि किंवा काय कधी कोण कसे कुठे हे ते या त्या मी तू तुम्ही आम्ही आपण केले केली केला झाले झाली झाला मध्ये साठी पासून वर ला चा ची चे चं ना नाही मला तुला त्याला तिला द्या दे करून करा करणे सांगितले म्हणून पण फक्त खूप सर्व काही आज उद्या कालच".split())
 # words spelled differently in Marathi and Hindi (strong separators for the shared Devanagari script)
 MR_ONLY = set("आहे आहेत आणि मी मला तुम्ही आम्ही केले झाले नाही द्या करून सांगितले म्हणून फक्त खूप उद्या".split())
@@ -34,6 +34,14 @@ def script_share(text: str) -> dict:
     return {"deva": sum("\u0900" <= c <= "\u097f" for c in letters) / n, "guj": sum("\u0a80" <= c <= "\u0aff" for c in letters) / n}
 
 
+def hits_gu(text: str) -> float:
+    """Share of the words that are common Gujarati words or carry a Gujarati ending, minus Hindi words written in Gujarati letters."""
+    t = _tokens(text)
+    n = sum(1 for w in t if w in GU or (len(w) >= 5 and w.endswith(GU_SUFFIX)))
+    bad = sum(1 for w in t if w in HI_IN_GU)
+    return (n - bad) / max(1, len(t))
+
+
 def hits_en(text: str) -> float:
     t = [w.lower() for w in _WORD_EN.findall(text)]
     return sum(1 for w in t if w in EN) / max(1, len(t)) if len(t) >= 2 else 0.0
@@ -42,7 +50,8 @@ def hits_en(text: str) -> float:
 # Gujarati words as the Hindi model spells them in Devanagari when it is fed Gujarati speech (it writes what it hears, in its own letters)
 GU_IN_DEVA = set("छे छो छु छुं छीए छीये नथी मारो मारा मारी मने तने तमे तमें केवू केवी केवु हजी सुधी करीने आपो आपु कीधो कर्यु शुं शू शु मळ्यो मळी तारो तारा".split())
 # Hindi words as the Gujarati model spells them in Gujarati letters when it is fed Hindi speech
-HI_IN_GU = set("હૈ હૈં મેરા મેરી મુઝે નહીં નહિ કૈસા કૌન ક્યા આપ કરતે હૂં હૂँ કા કી થા થી".split())
+HI_IN_GU = set("હૈ હૈં મૈં મૈ મેં મેરા મેરી મુઝે નહીં નહિ કૈસા કૌન ક્યા આપ કરતે કરતા રહા રહી હૂં થા થે દો ઔર લેકિન કિતને કિતની યહ યે વો સે કુછ બહુત હમ તુમ ક્યોં કબ કહાં બડી બડા".split())
+GU_SUFFIX = ("માં", "નું")                    # endings only Gujarati words carry (કંપનીમાં, મારો, તમારી, તમારું)
 
 
 def decide(probs: dict, gu_text: str, hi_text: str, en_text: str = "") -> tuple[str, dict]:
@@ -50,10 +59,11 @@ def decide(probs: dict, gu_text: str, hi_text: str, en_text: str = "") -> tuple[
     probs: Whisper's probabilities restricted to those four; gu_text / hi_text / en_text: what the Gujarati, the Hindi and the English model wrote for the start of the recording.
     Whisper alone cannot tell short Gujarati, Hindi and Marathi apart (it calls Gujarati "Hindi" with 90 % certainty), so the words each specialist model writes decide:
     Gujarati speech gives fluent Gujarati from the Gujarati model and Gujarati words even in the Hindi model's letters; Hindi speech gives fluent Hindi and Hindi words in the Gujarati model's letters."""
-    ev_gu = hits(gu_text, GU) + hits(hi_text, GU_IN_DEVA) - hits(gu_text, HI_IN_GU)
+    ev_gu = hits_gu(gu_text) + hits(hi_text, GU_IN_DEVA)
     # English: Whisper gives it a real share AND the English model writes real English AND the Gujarati model does not find fluent Gujarati.
     # (Forcing English on Gujarati speech that contains English words like "data summarize" also gives clean English, because it translates: the Gujarati words decide.)
-    if probs.get("en", 0) >= 0.03 and hits_en(en_text) >= 0.4 and ev_gu < 0.15:
+    ev_hi_words = hits(hi_text, HI)                 # real Hindi words in the Hindi model's text: forcing English on Hindi speech gives a clean English TRANSLATION, so English must not win then
+    if ev_hi_words < 0.2 and ((probs.get("en", 0) >= 0.3 and hits_en(en_text) >= 0.5 and ev_gu < 0.4) or (probs.get("en", 0) >= 0.03 and hits_en(en_text) >= 0.4 and ev_gu < 0.15)):
         return "en", {"en": 1.0, "margin": 1.0, "runner_up": "hi"}
     ev_hi = hits(hi_text, HI) - hits(hi_text, GU_IN_DEVA) + hits(gu_text, HI_IN_GU)
     ev_mr = hits(hi_text, MR)                      # Marathi words in the Hindi model's Devanagari output
@@ -70,3 +80,23 @@ def decide(probs: dict, gu_text: str, hi_text: str, en_text: str = "") -> tuple[
     info = {k: round(v, 3) for k, v in score.items()} | {"ev_gu": round(ev_gu, 2), "ev_hi": round(ev_hi, 2), "ev_mr": round(ev_mr, 2),
                                                           "margin": round(score[best] - score[ranked[1]], 3), "runner_up": ranked[1]}
     return best, info
+
+
+def next_step(probs: dict, texts: dict) -> tuple[str | None, list[str], dict]:
+    """The whole language decision as ONE pure function, used by the speech worker and by the tests alike.
+    probs: Whisper (base) language shares; texts: what each specialist model has written so far ("gu", "hi", "en").
+    Returns (language, [models still to run], scores). While the language is None, the listed models must write the start of the recording and the function is called again.
+    The cheapest evidence is used first, so a plain Gujarati sentence needs one model and a plain Hindi or English one needs two or three."""
+    en = probs.get("en", 0.0)
+    if max(probs, key=probs.get) == "en" and en >= 0.7:
+        return "en", [], {}
+    if "gu" not in texts:
+        return None, ["gu"], {}
+    gu_net = hits_gu(texts["gu"])
+    if gu_net >= 0.4 and len(texts["gu"].split()) >= 3 and en < 0.3:            # fluent Gujarati from the Gujarati model: nobody else needs to listen
+        return "gu", [], {"gu_words": round(gu_net, 2)}
+    need = [m for m in (["hi"] + (["en"] if en >= 0.03 else [])) if m not in texts]
+    if need:
+        return None, need, {}
+    best, scores = decide(probs, texts["gu"], texts["hi"], texts.get("en", ""))
+    return best, [], scores

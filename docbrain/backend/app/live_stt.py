@@ -171,7 +171,7 @@ def _supports(text: str, lang: str) -> bool:
     if len(text.split()) < 2:
         return False
     if lang == "gu":
-        return langid.hits(text, langid.GU) - langid.hits(text, langid.HI_IN_GU) >= 0.15
+        return len(text.split()) >= 3 and langid.hits_gu(text) >= 0.4      # fluent Gujarati, not Gujarati letters used for English or Hindi sounds
     if lang == "hi":
         return langid.hits(text, langid.HI) >= 0.12 and langid.hits(text, langid.GU_IN_DEVA) == 0 and langid.hits(text, langid.MR_ONLY) == 0
     return False

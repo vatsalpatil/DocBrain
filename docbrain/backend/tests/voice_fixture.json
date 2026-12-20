@@ -1,0 +1,444 @@
+[
+ {
+  "name": "e1",
+  "expected": "en",
+  "probs": {
+   "en": 0.502,
+   "hi": 0.491,
+   "gu": 0.002,
+   "mr": 0.004
+  },
+  "gu": "કે મોજા કંપની એની વર્ક ડેર",
+  "hi": "ओके मोर्चा तेल मी व्हाट यू नो अब्बाउट हरी कृष्ण कंपनी एंड हाम मने पीपल वर्क देयर",
+  "en": "Okay, Mocha, tell me what you know about Hari Krishna Company and how many people were there?"
+ },
+ {
+  "name": "e2",
+  "expected": "en",
+  "probs": {
+   "en": 0.94,
+   "hi": 0.058,
+   "gu": 0.001,
+   "mr": 0.001
+  },
+  "gu": "પ્લીઝ રાઇટ સેલ્સ રિપોર્ટ ફોર કંપની",
+  "hi": "प्लीज समारोह इसे रिपोर्ट फॉर हरिकृष्ण कंपनी एंड जन्मी टोटल रेवेन्यू",
+  "en": "Please summarize the sales report for Hari Krishna company and tell me the total revenue."
+ },
+ {
+  "name": "e3",
+  "expected": "en",
+  "probs": {
+   "en": 0.781,
+   "hi": 0.201,
+   "gu": 0.0,
+   "mr": 0.018
+  },
+  "gu": "કેપિટલ ઓફ ફ્રાન્સ એંડ હાઉં મેની પીપલ લિપદેમ",
+  "hi": "अब व्हॉट इज द कैपिटल ऑफ फ्रांस एंड हाउ मेन पीपल लिव देयर",
+  "en": "What is the capital of France and how many people live there?"
+ },
+ {
+  "name": "e4",
+  "expected": "en",
+  "probs": {
+   "en": 0.502,
+   "hi": 0.491,
+   "gu": 0.003,
+   "mr": 0.005
+  },
+  "gu": "હાલ મોરિયા હાઉં કંપની",
+  "hi": "हेलो व्यू आई टू डे आई वांट तू आस्ट यू सम्पिन्ग अबाउट द कंपनी है",
+  "en": "Hello Moja, how are you today? I want to ask you something about the company."
+ },
+ {
+  "name": "h1",
+  "expected": "hi",
+  "probs": {
+   "en": 0.008,
+   "hi": 0.991,
+   "gu": 0.0,
+   "mr": 0.001
+  },
+  "gu": "મોરી કંપની કિતને લોગ કામ કરતે હૈ",
+  "hi": "ओके मोजा हरी कृष्ण company में कितने लोग काम करते हैं?",
+  "en": "How many people work in the Hocken Moja Hari Krishan Company?"
+ },
+ {
+  "name": "h2",
+  "expected": "hi",
+  "probs": {
+   "en": 0.003,
+   "hi": 0.997,
+   "gu": 0.0,
+   "mr": 0.0
+  },
+  "gu": "મુઝે જાના હૈ કંપની ક્ષેત્રમાં કામ કરતી હૈ બનાતી હૈ",
+  "hi": "मुझे यह जाना है कि यह कंपनी किस क्षेत्र में काम करती है और कौन सी चीज बनाती है",
+  "en": "I want to know what company works in this area and what makes it."
+ },
+ {
+  "name": "h3",
+  "expected": "hi",
+  "probs": {
+   "en": 0.017,
+   "hi": 0.982,
+   "gu": 0.001,
+   "mr": 0.001
+  },
+  "gu": "લોકેલ બારીની કુછ જાનના ચાહતા હૂં ક્યાં આંપ મદદ કરતે હૈ",
+  "hi": "खेलो मैं बॉलीवुड के बारे में कुछ जानना चाहता हूँ क्या आप मदद कर सकते हैं",
+  "en": "Hey, I would like to know something about Bollywood. Can you help me?"
+ },
+ {
+  "name": "h4",
+  "expected": "hi",
+  "probs": {
+   "en": 0.025,
+   "hi": 0.975,
+   "gu": 0.0,
+   "mr": 0.0
+  },
+  "gu": "કે મોજા કંપની મેં કિતને એમ્પ્લોયી હૈ ઔર ઉનકા મેન ઓફિસ કહા હૈ",
+  "hi": "ओके मोजा कंपनी में कितने एम्प्लॉइज हैं और उनका मेन ऑफिस कहा है",
+  "en": "Ok Moja, how many employees are in the company and where is their main office?"
+ },
+ {
+  "name": "s0",
+  "expected": "gu",
+  "probs": {
+   "en": 0.035,
+   "hi": 0.912,
+   "gu": 0.048,
+   "mr": 0.005
+  },
+  "gu": "મને આ જાણવું છે કે આ કંપની કયા ક્ષેત્રમાં કામ કરે છે કયા વિભાગમાં કામ કરે છે અને કઈ વસ્તુ બનાવવાનું કામ કરે છે",
+  "hi": "मने आज जानबूझे के आ कंपनी काया क्षेत्र में आकाम करें छे। गया विभाग माह काम करें छिंद अनेकाई वस्तु बना हुआ हूं काम करें छिंद",
+  "en": "I know that this company is working in the area, working in the department, and working in many other things."
+ },
+ {
+  "name": "s1",
+  "expected": "gu",
+  "probs": {
+   "en": 0.006,
+   "hi": 0.014,
+   "gu": 0.705,
+   "mr": 0.274
+  },
+  "gu": "મને આ કંપનીલા કર્મચારીઓની સંખ્યા અને તેની કામગીરી વિશે માહિતી જોઈએ છે સંસ્કૃત રાજકોટ જિલ્લાનું મુખ્યાલય છે.",
+  "hi": "बने आ कंपनी ला कर्मचारियों ने संख्या अनेक तेल में कामगिरी विषय माहिती जोड़ने छे ।",
+  "en": "I am the founder and founder of this company, Mahiti Jony."
+ },
+ {
+  "name": "s2",
+  "expected": "gu",
+  "probs": {
+   "en": 0.006,
+   "hi": 0.028,
+   "gu": 0.853,
+   "mr": 0.113
+  },
+  "gu": "આ કંપની હીરા અને સવેરાતનો વ્યવસાય કરે છે અને દુનિયાના ઘણા દેશોમાં નિકાસ કરે છે",
+  "hi": "आप कंपनी हीरा अनेक हबे रात्नों व्यवसाय करें छह अने दुनियाना घणा देशों में निकास करे छह",
+  "en": "This company is doing business with diamond and diamond and is working for the world's largest country."
+ },
+ {
+  "name": "s3",
+  "expected": "gu",
+  "probs": {
+   "en": 0.001,
+   "hi": 0.007,
+   "gu": 0.986,
+   "mr": 0.007
+  },
+  "gu": "કૃપા કરીને આ દસ્તાવેજનો સારા ગુજરાતીમાં સમજાવો અને મુખ્ય મુદ્દાઓ જણાવો",
+  "hi": "कृपाकडी ने आज दस्तावेजनों सारांश गुजराती मां समझाओ अनेक मुखिया मुद्दा जड़ा हो",
+  "en": "Krupaka Reena, a Dasta Vege, Saras, Gujaratima, Samjavo, Anibukhya Muddhao, Jarao."
+ },
+ {
+  "name": "s4",
+  "expected": "gu",
+  "probs": {
+   "en": 0.003,
+   "hi": 0.019,
+   "gu": 0.929,
+   "mr": 0.049
+  },
+  "gu": "મારો ઓર્ડર હજી સુધી પહોંચ્યો નથી અને મને તેની ખૂબ ચિંતા થાય છે",
+  "hi": "मारो ओल्डर हजी सुधि पहुँची नदी अनेमने दैनिक उपचिंता थाइज्ञे",
+  "en": "My order hasn't reached Haji Sudhi and I am very worried about her."
+ },
+ {
+  "name": "s5",
+  "expected": "gu",
+  "probs": {
+   "en": 0.01,
+   "hi": 0.489,
+   "gu": 0.431,
+   "mr": 0.07
+  },
+  "gu": "આ કંપનીમાં કેટલા લોકો કામ કરે છે અને તેનું મુખ્ય કાર્યાલય ત્યાં આવ્યું છે સમાજમાં રહેલો માટે રહેતી હતી તેમણે પામ્યું તે મુલામાં સ્ત્રાવ સત્ર બોલી હતી તે જ ઉત્",
+  "hi": "आप कंपनी में केकला लोगों काम करेगी अनेक तेलों मुख्य कार्यालय क्या आवेँ मुझे बाइट",
+  "en": "This company has worked so hard and has come to know the importance of these three tasks."
+ },
+ {
+  "name": "en1",
+  "expected": "en",
+  "probs": {
+   "en": 0.916,
+   "hi": 0.08,
+   "gu": 0.001,
+   "mr": 0.003
+  },
+  "gu": "એમ્પોર્ટર કંપની",
+  "hi": "होम अपनी एम्प्लॉयीज़ वर्क इन द कोम्पनी",
+  "en": "How many employees work in the company?"
+ },
+ {
+  "name": "en2",
+  "expected": "en",
+  "probs": {
+   "en": 0.999,
+   "hi": 0.001,
+   "gu": 0.0,
+   "mr": 0.0
+  },
+  "gu": "સમાય ડોક્યુમેન્ટ",
+  "hi": "सम राइस माय डॉक्यूमेंट्स",
+  "en": "Summarize my documents."
+ },
+ {
+  "name": "en3",
+  "expected": "en",
+  "probs": {
+   "en": 0.825,
+   "hi": 0.17,
+   "gu": 0.002,
+   "mr": 0.003
+  },
+  "gu": "સ્ટેમ્સ",
+  "hi": "विकलांग्वेटर्स वीडियो अंडरस्टैंड",
+  "en": "Which languages do you understand?"
+ },
+ {
+  "name": "gu1",
+  "expected": "gu",
+  "probs": {
+   "en": 0.242,
+   "hi": 0.747,
+   "gu": 0.008,
+   "mr": 0.002
+  },
+  "gu": "શુભાષા સમજો છો તમે",
+  "hi": "ए सुभाषा समझो छो तमी",
+  "en": "Shubhashah Samjuchotame"
+ },
+ {
+  "name": "gu2",
+  "expected": "gu",
+  "probs": {
+   "en": 0.016,
+   "hi": 0.658,
+   "gu": 0.295,
+   "mr": 0.031
+  },
+  "gu": "શું તમે ગુજરાતી સમજો છો",
+  "hi": "सूंतमी गुजराती समझूल छोड़",
+  "en": "Shoo Tame Gujarati Samjo Chho"
+ },
+ {
+  "name": "gu3",
+  "expected": "gu",
+  "probs": {
+   "en": 0.005,
+   "hi": 0.764,
+   "gu": 0.225,
+   "mr": 0.005
+  },
+  "gu": "હરિકૃષ્ણા કંપનીમાં કેટલા કર્મચારીઓ કામ કરે છે",
+  "hi": "हरिक्रुष्णा कंपनी मां के खिलाफ कर्मचारियों काम करें छे",
+  "en": "Hari Krushanakampani Ma Ke Tla Karmacharyo Kaam Kareche"
+ },
+ {
+  "name": "gu4",
+  "expected": "gu",
+  "probs": {
+   "en": 0.012,
+   "hi": 0.66,
+   "gu": 0.218,
+   "mr": 0.11
+  },
+  "gu": "મને દેતા સારાજ કરીને આપો",
+  "hi": "मने देता सारांश करीने आपूर्व",
+  "en": "Mane Deta Saraj Kareele Aapho."
+ },
+ {
+  "name": "gu5",
+  "expected": "gu",
+  "probs": {
+   "en": 0.095,
+   "hi": 0.617,
+   "gu": 0.246,
+   "mr": 0.042
+  },
+  "gu": "આ રેકોર્ડિંગનો સારા શું છે",
+  "hi": "आर्य को रिंग्नों सारा सूचित",
+  "en": "and the recording is all about."
+ },
+ {
+  "name": "gu6",
+  "expected": "gu",
+  "probs": {
+   "en": 0.008,
+   "hi": 0.988,
+   "gu": 0.002,
+   "mr": 0.002
+  },
+  "gu": "આજે હવામાન કેવું છે",
+  "hi": "आज ही हवा मान के पूछे",
+  "en": "Aajhe Hwamaan Ke Wuche."
+ },
+ {
+  "name": "gu7",
+  "expected": "gu",
+  "probs": {
+   "en": 0.096,
+   "hi": 0.724,
+   "gu": 0.098,
+   "mr": 0.082
+  },
+  "gu": "મારો ઓર્ડર હજી સુધી મળ્યો નથી",
+  "hi": "मारो ओर्डर हजी सुधी मरो नकी",
+  "en": "My order was not even Haji Sudhi."
+ },
+ {
+  "name": "gu8",
+  "expected": "gu",
+  "probs": {
+   "en": 0.029,
+   "hi": 0.568,
+   "gu": 0.376,
+   "mr": 0.027
+  },
+  "gu": "તમે કઈ કઈ ભાષા સમજી શકો છો",
+  "hi": "तमिल तमिल भाषा समझी शकून छोड़",
+  "en": "Tame kai kai bhaasha samjee shako chho."
+ },
+ {
+  "name": "hi1",
+  "expected": "hi",
+  "probs": {
+   "en": 0.021,
+   "hi": 0.977,
+   "gu": 0.0,
+   "mr": 0.001
+  },
+  "gu": "હિન્દી સમજે",
+  "hi": "क्या आप हिन्दी समझते हैं",
+  "en": "Do you think you are Hindi?"
+ },
+ {
+  "name": "hi2",
+  "expected": "hi",
+  "probs": {
+   "en": 0.007,
+   "hi": 0.989,
+   "gu": 0.002,
+   "mr": 0.002
+  },
+  "gu": "હરિક્રિશના કંપનીને કર્મચારી કામ કરતે હૈ",
+  "hi": "हर एक कृष्णा कंपनी में कितने कर्मचारी काम करते हैं",
+  "en": "How many karmacharis do you work in?"
+ },
+ {
+  "name": "hi3",
+  "expected": "hi",
+  "probs": {
+   "en": 0.009,
+   "hi": 0.991,
+   "gu": 0.0,
+   "mr": 0.0
+  },
+  "gu": "મુઝે બેટા કા સારા બીજે",
+  "hi": "मुझे डेटा का सारांश दीजिये।",
+  "en": "Give me data support."
+ },
+ {
+  "name": "hi4",
+  "expected": "hi",
+  "probs": {
+   "en": 0.088,
+   "hi": 0.911,
+   "gu": 0.0,
+   "mr": 0.001
+  },
+  "gu": "આજ મોસમ કૈસા હૈ",
+  "hi": "आज मौसम कैसा है ?",
+  "en": "How is the weather today?"
+ },
+ {
+  "name": "hi5",
+  "expected": "hi",
+  "probs": {
+   "en": 0.003,
+   "hi": 0.992,
+   "gu": 0.001,
+   "mr": 0.004
+  },
+  "gu": "આપણે ભાષા સમજે",
+  "hi": "आप कौन सी भाषा समझते हैं",
+  "en": "What language do you understand?"
+ },
+ {
+  "name": "hi6",
+  "expected": "hi",
+  "probs": {
+   "en": 0.044,
+   "hi": 0.899,
+   "gu": 0.001,
+   "mr": 0.057
+  },
+  "gu": "મેરા ઓર્ડર અભી તક નહીં",
+  "hi": "मेरा ऑर्डर अभी तक नहीं मिला।",
+  "en": "I have not received my order yet."
+ },
+ {
+  "name": "mr1",
+  "expected": "mr",
+  "probs": {
+   "en": 0.526,
+   "hi": 0.264,
+   "gu": 0.037,
+   "mr": 0.174
+  },
+  "gu": "સમજતા સંસ્કૃત રાજકોટ જિલ્લાનું મુખ્યાલય છે.",
+  "hi": "तुम्हारा मराठी समस्या का?",
+  "en": "Tumhala Marathi Samastheka"
+ },
+ {
+  "name": "mr2",
+  "expected": "mr",
+  "probs": {
+   "en": 0.012,
+   "hi": 0.987,
+   "gu": 0.001,
+   "mr": 0.0
+  },
+  "gu": "કંપની કર્મચારી કામ કરતા",
+  "hi": "कंपनी किसी कर्मचारी काम करता",
+  "en": "The company is very professional."
+ },
+ {
+  "name": "mr3",
+  "expected": "mr",
+  "probs": {
+   "en": 0.017,
+   "hi": 0.133,
+   "gu": 0.029,
+   "mr": 0.821
+  },
+  "gu": "મારા સારા",
+  "hi": "मला डेटा सा सारांश दिया",
+  "en": "I am Saranshya from Data."
+ }
+]

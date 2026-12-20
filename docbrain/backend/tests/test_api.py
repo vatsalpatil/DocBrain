@@ -1348,3 +1348,32 @@ def test_failures_seen_on_the_live_site_a_dropped_connection_try_again_the_reply
     for q in ["How many people work in this company, which department, what do they make?", "how many employees", "what does the company manufacture"]:
         assert topics.check(q)["docs"], q
     assert not topics.check("From now on, I will call you Moja and you have to respond to it.")["docs"]
+
+
+KNOWN_MARATHI_LIMIT = {"mr1", "mr2"}          # short Marathi sentences are written like Hindi by every model here: choosing Marathi by hand is the answer for now
+
+
+def test_language_decision_on_recorded_clips():
+    """34 recorded clips (Gujarati, Hindi, English, Hindi mixed with English, long Gujarati): what each model wrote and Whisper's shares were stored once
+    (tools/make_voice_fixture.py), and the decision made from them must stay right. Runs in a moment, with no audio and no models."""
+    import json, os
+    from app import langid
+    rows = json.load(open(os.path.join(os.path.dirname(__file__), "voice_fixture.json"), encoding="utf-8"))
+    assert len(rows) >= 30
+    wrong, steps = [], []
+    for r in rows:
+        texts: dict = {}
+        for _ in range(4):                                  # the worker asks for models one by one; the answer comes from the same function
+            lang, need, _s = langid.next_step(r["probs"], texts)
+            if lang:
+                break
+            for k in need:
+                texts[k] = r[k]
+        steps.append(len(texts))
+        if lang != r["expected"] and r["name"] not in KNOWN_MARATHI_LIMIT:
+            wrong.append((r["name"], r["expected"], lang))
+        if r["name"] in KNOWN_MARATHI_LIMIT:
+            assert lang in ("hi", "mr")
+    assert not wrong, wrong
+    assert sum(1 for r in rows if r["expected"] == "gu") >= 14 and sum(1 for r in rows if r["expected"] == "en") >= 7
+    assert sum(steps) / len(steps) < 2.2                    # cheap evidence first: on average fewer than about two models listen to a clip
