@@ -83,6 +83,13 @@ STOP = set("a an the of in on at to for from by with about and or but if is are 
            "tell show give list please also any some there here as into than then so not no yes me us".split())
 
 
+# everyday words for things files call by another name ("how many people work" -> the file says "employees"/"headcount")
+SYNONYMS = {"people": ["employees", "headcount"], "persons": ["employees", "headcount"], "person": ["employee"], "workers": ["employees", "headcount"], "staff": ["employees", "headcount"], "manpower": ["employees", "headcount"],
+            "workforce": ["employees", "headcount"], "owner": ["founder", "chairman"], "boss": ["chairman", "founder"], "started": ["founded", "established"], "begin": ["founded"],
+            "income": ["revenue", "turnover", "sales"], "earn": ["revenue", "turnover"], "earnings": ["revenue", "turnover"], "make": ["products", "manufacturing"], "makes": ["products", "manufacturing"],
+            "located": ["headquarters"], "address": ["headquarters"], "office": ["headquarters"], "countries": ["exports"], "abroad": ["exports"], "sell": ["products", "sales"]}
+
+
 def understand(q: str, c=None) -> tuple[list[str], dict[str, str]]:
     """Words worth searching for (filler removed) plus likely spelling fixes against words that really occur in the documents."""
     import difflib
@@ -103,7 +110,8 @@ def understand(q: str, c=None) -> tuple[list[str], dict[str, str]]:
             m = difflib.get_close_matches(w, near, n=1, cutoff=0.74)
             if m:
                 fixes[w] = m[0]
-    return keep + list(fixes.values()), fixes
+    extra = [x for w in keep for x in SYNONYMS.get(w, [])]
+    return list(dict.fromkeys(keep + list(fixes.values()) + extra)), fixes
 
 
 def _name_words(name: str) -> set[str]:

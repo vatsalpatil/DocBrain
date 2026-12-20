@@ -40,6 +40,9 @@ CHAT = re.compile(
     r"\b(from now on|i (will|am going to|'ll) call you|call you|your name|my name is|i am called|you (have|need|ought) to|you (should|must|can)\b.{0,15}\b(respond|answer|reply|call|speak|talk)|pretend|act as|be my|"
     r"nice to meet|how are you|good (morning|afternoon|evening|night)|thank(s| you)|sorry|talk to me|speak (in|with|to)|answer (me )?in|reply (to me )?in|respond (to me )?in|remember that (i|my)|"
     r"tell me a (joke|story)|who (are|made|created) you|are you (a|an)\b)", re.I)
+# words that, in a business setting, mean "the user's own company and data": they point at the files even when no single word is rare
+ENTITY = re.compile(r"\b(this|the|that|our|their|your|his|her)\s+(company|firm|organi[sz]ation|business|factory|plant|brand|group|team)\b"
+                    r"|\b(employees?|staff|workers?|headcount|turnover|revenue|founder|founders|directors?|ceo|exports?|customers?|clients?|branches|outlets?|stores?|departments?|divisions?|sectors?|products?|manufactur\w*)\b", re.I)
 _word = re.compile(r"[a-z][a-z'\-]{2,}")
 
 
@@ -65,7 +68,7 @@ def check(question: str, q_en: str = "", history_query: str = "") -> dict:
         return {"docs": False, "memory": False, "terms": [], "why": "conversation"}
     explicit_docs, explicit_mem = bool(EXPLICIT_DATA.search(text)), bool(EXPLICIT_MEMORY.search(text))
     words = [w for w in dict.fromkeys(_word.findall(text.lower().replace("’", "'"))) if not _common(w) and w not in store.STOP]
-    docs_terms: list[str] = []; mem_terms: list[str] = []; rare = False
+    docs_terms: list[str] = []; mem_terms: list[str] = []; rare = False; central = False
     if words:
         with store.conn() as c:
             names = set().union(*(store._name_words(d["name"]) for d in c.execute("SELECT name FROM docs").fetchall())) if words else set()
@@ -75,8 +78,10 @@ def check(question: str, q_en: str = "", history_query: str = "") -> dict:
                     docs_terms.append(w)
                     if 0 < n <= 3 and len(w) >= 4 or (w in names and len(w) >= 4):
                         rare = True
+                    if n >= 6 and len(w) >= 4:
+                        central = True                  # a word the files talk about a lot (their main topics): one such word is enough
                 if _count(c, "memory_fts", w):
                     mem_terms.append(w)
-    related = len(docs_terms) >= 2 or rare
+    related = len(docs_terms) >= 2 or rare or central or bool(ENTITY.search(text))
     return {"docs": explicit_docs or explicit_mem or related, "memory": explicit_mem or len(mem_terms) >= 2, "terms": docs_terms[:6],
-            "why": "asked for the files" if explicit_docs else "asked for the memory" if explicit_mem else f"words found in your files: {', '.join(docs_terms[:4])}" if related else "not about your files"}
+            "why": "asked for the files" if explicit_docs else "asked for the memory" if explicit_mem else f"words found in your files: {', '.join(docs_terms[:4]) or 'your company'}" if related else "not about your files"}

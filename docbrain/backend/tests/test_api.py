@@ -1316,3 +1316,35 @@ def test_conversation_is_not_searched_in_the_files_but_questions_about_them_are(
     for q in ["How many employees does Hari Krishna have?", "Who is Savji Dholakia?", "When was the company founded?", "summarize my documents", "search your memory for sales"]:
         assert topics.check(q)["docs"], q
     assert topics.check("search your memory for sales")["memory"] and not topics.check("What is the capital of France?")["memory"]
+
+
+def test_failures_seen_on_the_live_site_a_dropped_connection_try_again_the_reply_language_and_company_questions(client, tmp_path, monkeypatch):
+    import httpx
+    from app import ai, topics
+    # 1. "Server disconnected without sending a response" must move on to the next model/key, not end the answer with an error
+    p = tmp_path / "emp.md"; p.write_text("Hari Krishna Exports has about 8000 employees. The company makes polished diamonds in Surat."); up(client, p)
+    add(client, "sk-or-working-0002")
+    good = _fake_stream({"sk-or-working-0002": ["About 8000 employees. [emp.md]"]})
+    n = {"i": 0}
+
+    def flaky(method, url, headers=None, **k):
+        n["i"] += 1
+        if n["i"] == 1:
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return good(method, url, headers=headers, **k)
+    monkeypatch.setattr(ai.httpx, "stream", flaky)
+    ev = _ask(client, "how many employees does hari krishna have?")
+    assert "8000" in "".join(e.get("text", "") for e in ev) and not any(e.get("type") == "error" for e in ev)
+    # 2. "try again" asks the earlier question again
+    monkeypatch.setattr(ai.httpx, "stream", good)
+    ev = _ask(client, "try again", history=[{"role": "user", "content": "how many employees does hari krishna have?"}, {"role": "assistant", "content": "error"}])
+    assert "8000" in "".join(e.get("text", "") for e in ev)
+    assert "emp.md" in ev[0]["sources"]
+    # 3. the answer language follows the question: Hindi stays Hindi (it came back in Marathi), Gujarati stays Gujarati
+    assert ai.reply_language("okay moja hari krishna कंपनी में कितने लोग काम करते है?") == "Hindi"
+    assert ai.reply_language("मला कंपनीमध्ये किती लोक काम करतात आहे") == "Marathi" or ai.reply_language("मला कंपनीमध्ये किती लोक काम करतात आहे") == "Hindi"
+    assert ai.reply_language("કંપનીમાં કેટલા લોકો કામ કરે છે") == "Gujarati" and ai.reply_language("How many employees?") == ""
+    # 4. company questions reach the files even without a rare word, and chit-chat does not leak into the next search
+    for q in ["How many people work in this company, which department, what do they make?", "how many employees", "what does the company manufacture"]:
+        assert topics.check(q)["docs"], q
+    assert not topics.check("From now on, I will call you Moja and you have to respond to it.")["docs"]

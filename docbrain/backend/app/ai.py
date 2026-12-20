@@ -13,7 +13,7 @@ from . import router, settings
 URL = "https://openrouter.ai/api/v1/chat/completions"
 KEY_URL = "https://openrouter.ai/api/v1/key"
 # status -> seconds to rest that key before trying it first again
-COOLDOWN = {429: 120, 402: 3600, 401: 3600, 403: 3600}
+COOLDOWN = {429: 45, 402: 3600, 401: 3600, 403: 3600}
 
 # Kept short on purpose: this is sent with every question, so every word costs tokens.
 FORMAT_BASE = (
@@ -157,6 +157,18 @@ def offline_general(question: str) -> str:
     return OFFLINE_ABOUT[lang]
 
 
+def reply_language(text: str) -> str:
+    """The language the answer should be in, when it can be told from the question: Gujarati, Hindi or Marathi (Devanagari is shared by the last two) or "" to let the model follow the question."""
+    from . import langid
+    if _re.search(r"[઀-૿]", text):
+        return "Gujarati"
+    if _re.search(r"[ऀ-ॿ]", text):
+        return "Marathi" if langid.hits(text, langid.MR_ONLY) > langid.hits(text, langid.HI_ONLY) and langid.hits(text, langid.MR_ONLY) > 0 else "Hindi"
+    if _re.search(r"\b(tame|tamne|cho|chho|chhe|samjho|ketla|kem)\b", text, _re.I):
+        return "Gujarati"
+    return ""
+
+
 def is_general(*texts: str) -> bool:
     """A greeting, small talk or a question about DocBrain itself (its languages, what it can do): answered directly, without searching the files. Any of the given texts
     (the question and its English translation) may match."""
@@ -246,7 +258,7 @@ MODEL_FAULT = {400, 404, 422, 502, 503}
 
 
 def stream_answer(question: str, hits: list[dict], history: list[dict] | None = None, meta: dict | None = None,
-                  images: list[str] | None = None):
+                  images: list[str] | None = None, _retried: bool = False):
     """Yield answer text as it arrives.
 
     Tries each routed model in turn; for each model tries every key (switching on limits/auth errors).
@@ -318,11 +330,11 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
                     meta["skipped"] = meta.get("skipped", 0) + 1
                     break
                 return
-            except (_Slow, httpx.TimeoutException):
+            except (_Slow, httpx.TransportError):       # too slow, a dropped connection ("Server disconnected without sending a response"), a timeout: next model
                 if produced:
                     raise
                 meta["skipped"] = meta.get("skipped", 0) + 1
-                break                               # this model did not start answering in time: next model
+                break
             except httpx.HTTPStatusError as e:
                 code = e.response.status_code
                 last = e
@@ -340,6 +352,11 @@ def stream_answer(question: str, hits: list[dict], history: list[dict] | None = 
             if key_hits and auth_fail >= key_hits and auth_fail >= len(keys):
                 break  # every key was rejected: other models will not help
             meta["skipped"] = meta.get("skipped", 0) + 1  # every key limited on this model: try the next model
+    limited = isinstance(last, httpx.HTTPStatusError) and last.response.status_code == 429
+    if (limited or (last is None and meta.get("skipped"))) and not _retried and time.time() - t_all < TOTAL_WAIT_S - 10:
+        time.sleep(6)                               # free plans limit requests per minute: a few seconds later the same request often goes through
+        yield from stream_answer(question, hits, history, meta, images, _retried=True)
+        return
     if last is None and meta.get("skipped"):
         raise RuntimeError("The free models returned no answer this time. Please try again in a moment.")
     raise last or NoKeys()

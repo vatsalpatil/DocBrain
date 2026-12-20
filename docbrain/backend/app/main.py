@@ -459,10 +459,13 @@ def _images_for(question: str, hits: list[dict], scope: list[int] | None) -> lis
 FOLLOW_UP = re.compile(r"^(it|that|this|they|those|these|and|also|what about|how about|so|then|yes|no|ok|okay)\b", re.I)
 
 
+RETRY = re.compile(r"^\W*(please\s+)?(try|ask|answer|do it|send it|retry)\s*(it\s*)?(again|once more)\W*$|^\W*(retry|again)\W*$|^\W*(ફરીથી\s*પ્રયત્ન\s*કરો|ફરી\s*પ્રયત્ન\s*કરો|ફરીથી\s*પૂછો|फिर\s*से\s*कोशिश\s*करो|दोबारा\s*कोशिश\s*करो|फिर\s*से\s*पूछो|पुन्हा\s*प्रयत्न\s*करा)\W*$", re.I)
+
+
 def _retrieval_query(question: str, history: list[dict]) -> str:
     """Short follow-ups ('it is hari krishna') are searched together with the previous question so context is not lost."""
     prev = next((m["content"] for m in reversed(history or []) if m.get("role") == "user" and m.get("content")), "")
-    if prev and (len(question.split()) <= 6 or FOLLOW_UP.match(question.strip())):
+    if prev and (len(question.split()) <= 6 or FOLLOW_UP.match(question.strip())) and topics.check(prev)["docs"]:      # (only when the earlier question was about the files: "call you Moja" must not leak into the next search)
         return f"{prev[:300]} {question}"
     return question
 
@@ -473,6 +476,10 @@ def ask_stream(body: Ask):
     import json
 
     scope = _scope(body.folder_id, body.doc_id, body.folder_ids, body.doc_ids)
+    if RETRY.match(body.question.strip()):          # "try again" after an error asks the earlier question again, not a new one
+        prev_q = next((m["content"] for m in reversed(body.history or []) if m.get("role") == "user" and m.get("content") and not RETRY.match(str(m["content"]).strip())), "")
+        if prev_q:
+            body.question = str(prev_q)
     # A question in Hindi or Gujarati over English documents: search with an English translation of it as well as the original words.
     script = "hi" if re.search(r"[\u0900-\u097F]", body.question) else "gu" if re.search(r"[\u0A80-\u0AFF]", body.question) else None
     q_en = ""
@@ -493,7 +500,8 @@ def ask_stream(body: Ask):
     if vh:
         hits = vh + [h for h in hits if h["doc_id"] not in {v["doc_id"] for v in vh}][:max(0, 6 - len(vh))]
     fixes = store.understand(query)[1]
-    asked = body.question + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
+    rl = ai.reply_language(body.question)
+    asked = body.question + (f"\n(Reply in {rl}.)" if rl else "") + (f"\n(Possible spelling variants, use only if they fit the excerpts: {', '.join(f'{a} -> {b}' for a, b in fixes.items())})" if fixes else "")
     mem_hits: list[dict] = []
     if scope is None and settings.memory_on() and not about_me and gate["memory"]:  # (only when the question touches what was learned before, or asks for the memory) earlier answers help with related questions, but not when the user limited the files
         import datetime
