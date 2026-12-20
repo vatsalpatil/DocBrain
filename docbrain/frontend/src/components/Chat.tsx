@@ -49,7 +49,8 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
   useEffect(() => { localStorage.setItem('docbrain.dictLang', dictLang) }, [dictLang])
   const dict = useDictation((t) => setQ(`${baseRef.current}${baseRef.current && t ? ' ' : ''}${t}`), dictLang)
   const area = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { const a = area.current; if (a) { a.style.height = 'auto'; a.style.height = `${Math.min(a.scrollHeight, 160)}px` } }, [q])
+  // the box always shows at least 3 lines, grows with what is typed or dictated and keeps one spare line of room below the text (up to about 12 lines, then it scrolls)
+  useEffect(() => { const a = area.current; if (a) { a.style.height = 'auto'; a.style.height = `${Math.min(Math.max(a.scrollHeight + 20, 84), 260)}px` } }, [q])
   const abort = useRef<AbortController | null>(null)
   const msgsRef = useRef<Msg[]>([])
   msgsRef.current = msgs
@@ -241,7 +242,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
         {!dict.active && <button type="button" aria-label="Search the web too" aria-pressed={web} title={web ? 'Web search is on: answers also use the internet' : 'Turn on web search (or just say "search the web")'} onClick={() => setWeb((w) => { localStorage.setItem('docbrain.web', w ? '0' : '1'); return !w })} className={cn('grid size-9 place-items-center rounded-xl hover:bg-muted', web ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground')}><Globe className="size-5" /></button>}
         {!dict.active && <button type="button" aria-label="Attach files" onClick={() => fileInput.current?.click()} className="grid size-9 place-items-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"><Paperclip className="size-4" /></button>}
         <textarea
-          ref={area} aria-label="Question" rows={1} value={q} placeholder={dict.phase === 'finishing' ? 'Your text will appear here…' : dict.active ? 'Listening… speak, then press the tick' : 'Ask about your data…'}
+          ref={area} aria-label="Question" rows={3} value={q} placeholder={dict.phase === 'finishing' ? 'Your text will appear here…' : dict.active ? 'Listening… speak, then press the tick' : 'Ask about your data…'}
           onChange={(e) => setQ(e.target.value)}
           onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); void attach(e.clipboardData.files) } }}
           onKeyDown={(e) => {
@@ -259,7 +260,7 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
               requestAnimationFrame(() => el.setSelectionRange(el.value.length, el.value.length))
             }
           }}
-          className={cn('max-h-40 min-h-9 resize-none bg-transparent px-2 py-1.5 text-sm outline-none placeholder:text-muted-foreground', dict.active ? 'basis-full' : 'flex-1')}
+          className={cn('max-h-[260px] min-h-[84px] resize-none bg-transparent px-2 py-1.5 text-sm leading-5 outline-none placeholder:text-muted-foreground', dict.active ? 'basis-full' : 'flex-1')}
         />
         {dict.active ? (
           <div className="flex basis-full items-center gap-2" role="group" aria-label="Voice dictation">
