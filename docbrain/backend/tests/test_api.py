@@ -1377,3 +1377,18 @@ def test_language_decision_on_recorded_clips():
     assert not wrong, wrong
     assert sum(1 for r in rows if r["expected"] == "gu") >= 14 and sum(1 for r in rows if r["expected"] == "en") >= 7
     assert sum(steps) / len(steps) < 2.2                    # cheap evidence first: on average fewer than about two models listen to a clip
+
+
+def test_last_language_hint_speeds_up_gujarati_but_never_trusts_garbage():
+    """After a Gujarati sentence the next one is tried as Gujarati first (one model pass). Hindi or English speech run through the Gujarati model gives Gujarati letters that
+    are not Gujarati (Hindi words like મૈં થા દો, or English words): that must not be accepted."""
+    from app import langid
+    quiet = {"en": .02, "hi": .9, "gu": 0, "mr": 0}
+    sample = "નમસ્તે મારો ઓર્ડર સમયસર મળી ગયું તમારી સેવા ખૂબ સરસ છે ઘણો આભાર"
+    assert langid.next_step(quiet, {"gu": sample}, "gu")[0] == "gu"
+    screenshot = "કેમ હોય છે જો થા મૈં બૉલીવુડ દો બડી સોખ ગર્સ હાલ કોઈ એક વિધાનગર હોય છે અને તે પહેલાં વધુ પાસે લાગી પણ બની શકે છે તે માહિતિ માટે તેની ફાસ્ટ પર"
+    assert langid.next_step(quiet, {"gu": screenshot}, "gu")[0] is None                       # not accepted: the Hindi model must listen too
+    hindi = "मुझे यह जानना है कि यह कंपनी किस क्षेत्र में काम करती है और कौन सी चीज़ बनाती है"
+    assert langid.next_step(quiet, {"gu": screenshot, "hi": hindi}, "gu")[0] == "hi"
+    assert langid.next_step({"en": .5, "hi": .49, "gu": 0, "mr": 0}, {"gu": "કે મોજા કંપની એની વર્ક ડેર"}, "gu")[0] is None     # English with names: the English share rules it out
+    assert langid.next_step(quiet, {"hi": hindi}, "hi")[0] == "hi"                          # and the same for a Hindi sentence after a Hindi one

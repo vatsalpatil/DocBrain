@@ -165,36 +165,17 @@ def transcribe(path: str, timeout: float = 300, language: str | None = None, fin
     return live.run(path, language=language, model=_live_model(language, final), timeout=timeout, vad=True, beam=5 if final else 1).get("text", "")
 
 
-def _supports(text: str, lang: str) -> bool:
-    """Do the words really look like `lang`? (checks a guess that this is the language of the last sentence)"""
-    from . import langid
-    if len(text.split()) < 2:
-        return False
-    if lang == "gu":
-        return len(text.split()) >= 3 and langid.hits_gu(text) >= 0.4      # fluent Gujarati, not Gujarati letters used for English or Hindi sounds
-    if lang == "hi":
-        return langid.hits(text, langid.HI) >= 0.12 and langid.hits(text, langid.GU_IN_DEVA) == 0 and langid.hits(text, langid.MR_ONLY) == 0
-    return False
-
-
 def transcribe_auto(path: str, timeout: float = 300, final: bool = False, hint: str | None = None) -> tuple[str, str]:
     """Language not chosen: find it first (the detector compares what the Gujarati, Hindi and English models write, because Whisper alone calls short Gujarati "Hindi"),
     then decode once with the model made for that language. -> (text, language)"""
-    if hint in ("gu", "hi"):               # the last sentence was in this language: try it first, one pass; the words must agree, otherwise the full check below runs
-        try:
-            t = transcribe(path, timeout, hint, final)
-            if _supports(t, hint):
-                return t, hint
-        except Exception:
-            pass
     d: dict = {}
     try:
-        d = live.call({"detect": path}, timeout=timeout)
+        d = live.call({"detect": path, **({"hint": hint} if hint in ("gu", "hi") else {})}, timeout=timeout)
         lang = d.get("language") or "en"
     except Exception:
         lang = "en"
-    if lang in ("gu", "hi") and d.get("whole") and (d.get("texts") or {}).get(lang, "").strip():
-        return d["texts"][lang].strip(), lang             # the Gujarati or Hindi model already wrote the whole short recording while the language was being checked
+    if lang in ("gu", "hi", "en") and d.get("whole") and (d.get("texts") or {}).get(lang, "").strip():
+        return d["texts"][lang].strip(), lang             # that model already wrote the whole short recording while the language was being checked
     if lang in ("gu", "hi", "mr"):
         return transcribe(path, timeout, lang, final), lang
     r = live.run(path, language="en" if lang == "en" else None, model="small", timeout=timeout, vad=True, beam=5 if final else 1)

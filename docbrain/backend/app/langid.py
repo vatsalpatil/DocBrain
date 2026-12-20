@@ -8,7 +8,7 @@ the Hindi model's output on Hindi speech is full of common Hindi words, and so o
 import math
 import re
 
-GU = set("છે છું છો છીએ હતો હતી હતા હતું અને ના ની નો નું નાં માં માટે થી થી પર ને કે કોણ ક્યારે શું કેવી કેવો કેવું આ તે એ એક પણ કરે કરો કરીને કરવા કરી કર્યું થયું થઈ થાય નથી નહીં મને તમને તમે હું અમે આપણે આપો આપ્યા આવ્યા આવે જાય જઈશું બતાવો બતાવીશું કેટલો કેટલી કેટલું આજે કાલે જ તો પછી જે જેમ તેમ વધુ ખૂબ સૌથી સાથે વિશે અથવા બધા દરેક કોઈ તેઓ તેના તેની તેનું તેમની પેલા".split())
+GU = set("મારો મારા મારી મારું તમારો તમારા તમારી તમારું અમારો અમારા અમારી ગયું ગયા ગઈ ઘણો ઘણા ઘણી ખૂબ સરસ સારું સારી સારો કૃપા કરીને આભાર નમસ્તે મળી મળ્યો મળ્યું હજી સુધી ક્યાં કેટલા કેટલી ક્યારે વિશે માહિતી જોઈએ બધા અહીં ત્યાં હમણાં મને તમને છે છું છો છીએ હતો હતી હતા હતું અને ના ની નો નું નાં માં માટે થી થી પર ને કે કોણ ક્યારે શું કેવી કેવો કેવું આ તે એ એક પણ કરે કરો કરીને કરવા કરી કર્યું થયું થઈ થાય નથી નહીં મને તમને તમે હું અમે આપણે આપો આપ્યા આવ્યા આવે જાય જઈશું બતાવો બતાવીશું કેટલો કેટલી કેટલું આજે કાલે જ તો પછી જે જેમ તેમ વધુ ખૂબ સૌથી સાથે વિશે અથવા બધા દરેક કોઈ તેઓ તેના તેની તેનું તેમની પેલા".split())
 HI = set("मेरा मेरी मेरे नहीं अभी तक मिला मिली कितने कितनी कैसा कैसी कैसे आपको आपका आपकी हमारा हमारी तुम्हारा उनका उनकी इसका इसकी करें करो दीजिए दीजिये बताइए बताओ चाहिए चाहता चाहती सकते सकता सकती जाता जाती जाते है हैं था थी थे हो होता होती होते और से में पर को ने का की के कि यह वह इस उस एक भी तो ही कर करके करना करता करती करते किया गया गई गए रहा रही रहे मैं मुझे हम आप तुम तुम्हें हमें दो दीजिए देना कुछ कोई सब लेकिन क्योंकि अगर जब तब कब कहाँ क्या कौन कैसे कितना कितनी बहुत बात आज कल यहाँ वहाँ साथ लिए वाला वाली वाले चल रहा".split())
 MR = set("आहे आहेत होता होती होते आणि किंवा काय कधी कोण कसे कुठे हे ते या त्या मी तू तुम्ही आम्ही आपण केले केली केला झाले झाली झाला मध्ये साठी पासून वर ला चा ची चे चं ना नाही मला तुला त्याला तिला द्या दे करून करा करणे सांगितले म्हणून पण फक्त खूप सर्व काही आज उद्या कालच".split())
 # words spelled differently in Marathi and Hindi (strong separators for the shared Devanagari script)
@@ -82,18 +82,30 @@ def decide(probs: dict, gu_text: str, hi_text: str, en_text: str = "") -> tuple[
     return best, info
 
 
-def next_step(probs: dict, texts: dict) -> tuple[str | None, list[str], dict]:
+def next_step(probs: dict, texts: dict, hint: str | None = None) -> tuple[str | None, list[str], dict]:
     """The whole language decision as ONE pure function, used by the speech worker and by the tests alike.
-    probs: Whisper (base) language shares; texts: what each specialist model has written so far ("gu", "hi", "en").
+    probs: Whisper (base) language shares; texts: what each specialist model has written so far ("gu", "hi", "en");
+    hint: the language of the sentence before ("gu" or "hi"): its model is asked first, and when its words plainly agree no other model needs to listen.
     Returns (language, [models still to run], scores). While the language is None, the listed models must write the start of the recording and the function is called again.
     The cheapest evidence is used first, so a plain Gujarati sentence needs one model and a plain Hindi or English one needs two or three."""
     en = probs.get("en", 0.0)
     if max(probs, key=probs.get) == "en" and en >= 0.7:
         return "en", [], {}
+    if probs.get("mr", 0.0) >= 0.6:               # Whisper is rarely sure about Marathi (on recorded Gujarati and Hindi it never gave Marathi more than 27 %), so when it is, believe it
+        return "mr", [], {"mr_share": round(probs["mr"], 2)}
+    if hint == "hi" and "hi" in texts and en < 0.3:
+        t = texts["hi"]
+        if len(t.split()) >= 2 and hits(t, HI) >= 0.12 and hits(t, GU_IN_DEVA) == 0 and hits(t, MR_ONLY) == 0:
+            return "hi", [], {"hi_words": round(hits(t, HI), 2)}
+    if hint == "hi" and "hi" not in texts:
+        return None, ["hi"], {}
     if "gu" not in texts:
         return None, ["gu"], {}
-    gu_net = hits_gu(texts["gu"])
-    if gu_net >= 0.4 and len(texts["gu"].split()) >= 3 and en < 0.3:            # fluent Gujarati from the Gujarati model: nobody else needs to listen
+    g = texts["gu"]; gu_net = hits_gu(g); words = len(g.split())
+    bad = sum(1 for w in _tokens(g) if w in HI_IN_GU)
+    if gu_net >= 0.4 and words >= 3 and en < 0.3:                                # fluent Gujarati from the Gujarati model: nobody else needs to listen
+        return "gu", [], {"gu_words": round(gu_net, 2)}
+    if hint == "gu" and gu_net >= 0.2 and words >= 3 and bad == 0 and en < 0.3:   # the last sentence was Gujarati too and these words agree (no Hindi words in Gujarati letters, no English share)
         return "gu", [], {"gu_words": round(gu_net, 2)}
     need = [m for m in (["hi"] + (["en"] if en >= 0.03 else [])) if m not in texts]
     if need:

@@ -186,7 +186,7 @@ class Engine:
             r = _decode(model, audio, req, lambda _m: None, True, lang)
         return r
 
-    def detect(self, path: str) -> dict:
+    def detect(self, path: str, hint: str | None = None) -> dict:
         """Which language is spoken, among English, Hindi, Gujarati and Marathi (what this app supports).
         Whisper's own detection mixes up Gujarati, Hindi and Marathi (they sound alike and share words), and Gujarati mixed with English is worse still.
         So: take Whisper's probabilities restricted to those four; when they are not decisive, let each plausible specialist model transcribe the start
@@ -206,7 +206,7 @@ class Engine:
         whole = len(audio) <= 16000 * 15
         models = {"gu": ("gu", "gu"), "hi": ("hi-fast", "hi"), "en": ("small", "en")}
         while True:
-            best, need, scores = langid.next_step(probs, text)       # the decision itself lives in langid.py, where it is tested on recorded clips
+            best, need, scores = langid.next_step(probs, text, hint)       # the decision itself lives in langid.py, where it is tested on recorded clips
             if best:
                 break
             for key in need:
@@ -287,7 +287,7 @@ def serve() -> None:
                         eng.get(req["preload"])
                     emit({"preloaded": req["preload"]})
                 elif req.get("detect"):
-                    emit(eng.detect(req["detect"]))
+                    emit(eng.detect(req["detect"], req.get("hint")))
                 elif "translate" in req:
                     emit({"translations": eng.translate(req["translate"], req.get("lang", "hi"), bool(req.get("small")))})
                 else:
