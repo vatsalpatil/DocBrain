@@ -165,12 +165,12 @@ def transcribe(path: str, timeout: float = 300, language: str | None = None, fin
     return live.run(path, language=language, model=_live_model(language, final), timeout=timeout, vad=True, beam=5 if final else 1).get("text", "")
 
 
-def transcribe_auto(path: str, timeout: float = 300, final: bool = False, hint: str | None = None) -> tuple[str, str]:
+def transcribe_auto(path: str, timeout: float = 300, final: bool = False, hint: str | None = None, sticky: bool = False) -> tuple[str, str]:
     """Language not chosen: find it first (the detector compares what the Gujarati, Hindi and English models write, because Whisper alone calls short Gujarati "Hindi"),
     then decode once with the model made for that language. -> (text, language)"""
     d: dict = {}
     try:
-        d = live.call({"detect": path, **({"hint": hint} if hint in ("gu", "hi") else {})}, timeout=timeout)
+        d = live.call({"detect": path, **({"hint": hint, "sticky": sticky} if hint in ("gu", "hi") else {})}, timeout=timeout)
         lang = d.get("language") or "en"
     except Exception:
         lang = "en"

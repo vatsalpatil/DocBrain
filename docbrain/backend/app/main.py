@@ -711,7 +711,7 @@ def transcribe_warmup():
 
 
 @app.post("/api/transcribe")
-def transcribe(file: UploadFile = File(...), language: str | None = None, final: bool = False, auto: bool = False, hint: str | None = None):
+def transcribe(file: UploadFile = File(...), language: str | None = None, final: bool = False, auto: bool = False, hint: str | None = None, sticky: bool = False):
     """Speech-to-text for the chat microphone (not stored). Accepts browser recordings (webm/ogg/mp4/wav).
     `language`: hi, gu, en... skips detection; Hindi and Gujarati text comes back in its own script."""
     ext = os.path.splitext(file.filename or "")[1].lower() or ".webm"
@@ -733,7 +733,7 @@ def transcribe(file: UploadFile = File(...), language: str | None = None, final:
         if lang and not auto:
             text = live_stt.transcribe(src, language=lang, final=final).strip()
             return {"text": voice.fix_script(text, lang), "language": lang}
-        text, found = live_stt.transcribe_auto(src, final=final, **({"hint": hint} if hint in ("gu", "hi") else {}))       # language not chosen: it is found from the audio, and the client keeps it for the next sentences
+        text, found = live_stt.transcribe_auto(src, final=final, **({"hint": hint, "sticky": sticky} if hint in ("gu", "hi") else {}))       # language not chosen: it is found from the audio, and the client keeps it for the next sentences
         text = text.strip()
         return {"text": voice.fix_script(text, found), "language": found}
     except Exception as e:

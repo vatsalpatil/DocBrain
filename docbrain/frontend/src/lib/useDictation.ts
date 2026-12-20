@@ -63,7 +63,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
         const send = (pcm: Float32Array[], secs: number) => {
           const n = L.seq++; L.pending++; L.lastLen = secs
           const attempt = (left: number): Promise<{ text: string; language?: string }> =>
-            transcribe(toWav16k(pcm, ctx.sampleRate), langRef.current, true, L.lang || localStorage.getItem('docbrain.lastSpoken') || '').catch((e) => (left > 0 ? attempt(left - 1) : Promise.reject(e)))
+            transcribe(toWav16k(pcm, ctx.sampleRate), langRef.current, true, L.lang || localStorage.getItem('docbrain.lastSpoken') || '', !!L.lang).catch((e) => (left > 0 ? attempt(left - 1) : Promise.reject(e)))
           void attempt(1).then((r) => {
             L.texts[n] = (r.text || '').trim()
             if (r.text && r.language && ['gu', 'hi', 'en', 'mr'].includes(r.language) && langRef.current === 'auto') L.lang = r.language

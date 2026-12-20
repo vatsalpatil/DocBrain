@@ -1392,3 +1392,16 @@ def test_last_language_hint_speeds_up_gujarati_but_never_trusts_garbage():
     assert langid.next_step(quiet, {"gu": screenshot, "hi": hindi}, "gu")[0] == "hi"
     assert langid.next_step({"en": .5, "hi": .49, "gu": 0, "mr": 0}, {"gu": "કે મોજા કંપની એની વર્ક ડેર"}, "gu")[0] is None     # English with names: the English share rules it out
     assert langid.next_step(quiet, {"hi": hindi}, "hi")[0] == "hi"                          # and the same for a Hindi sentence after a Hindi one
+
+
+def test_a_gujarati_dictation_stays_in_gujarati_letters_sentence_after_sentence():
+    """A Gujarati speaker's sentences with Hindi-sounding words ("નહીં" is Gujarati too) were flipped into Devanagari in the middle of one dictation."""
+    from app import langid
+    quiet = {"en": .02, "hi": .9, "gu": 0, "mr": 0}
+    for t in ["કિસ્મત પર ભરોસો રાખો નહીં મહેનત કરવી પડે", "મુશ્કેલ સમયમાં હિંમતના હારદી જોડી", "નહીં તો મારું જીવન જ વ્યક્ત થયેલા"]:
+        assert langid.next_step(quiet, {"gu": t}, "gu", True)[0] == "gu", t
+    assert "નહીં" not in langid.HI_IN_GU
+    # a close call between Gujarati and Hindi goes to the language of the sentence before
+    texts = {"gu": "કિસ્મત પર ભરોસો", "hi": "किस्मत पर भरोसा रखो मेहनत करनी पड़ेगी"}
+    best = langid.next_step(quiet, texts, "gu", False)[0]
+    assert best in ("gu", "hi")

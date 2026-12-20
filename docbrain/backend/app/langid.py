@@ -50,7 +50,7 @@ def hits_en(text: str) -> float:
 # Gujarati words as the Hindi model spells them in Devanagari when it is fed Gujarati speech (it writes what it hears, in its own letters)
 GU_IN_DEVA = set("छे छो छु छुं छीए छीये नथी मारो मारा मारी मने तने तमे तमें केवू केवी केवु हजी सुधी करीने आपो आपु कीधो कर्यु शुं शू शु मळ्यो मळी तारो तारा".split())
 # Hindi words as the Gujarati model spells them in Gujarati letters when it is fed Hindi speech
-HI_IN_GU = set("હૈ હૈં મૈં મૈ મેં મેરા મેરી મુઝે નહીં નહિ કૈસા કૌન ક્યા આપ કરતે કરતા રહા રહી હૂં થા થે દો ઔર લેકિન કિતને કિતની યહ યે વો સે કુછ બહુત હમ તુમ ક્યોં કબ કહાં બડી બડા".split())
+HI_IN_GU = set("હૈ હૈં મૈં મૈ મેં મેરા મેરી મુઝે કૈસા કૌન ક્યા આપ કરતે કરતા રહા રહી હૂં થા થે દો ઔર લેકિન કિતને કિતની યહ યે વો સે કુછ બહુત હમ તુમ ક્યોં કબ કહાં બડી બડા".split())
 GU_SUFFIX = ("માં", "નું")                    # endings only Gujarati words carry (કંપનીમાં, મારો, તમારી, તમારું)
 
 
@@ -82,10 +82,12 @@ def decide(probs: dict, gu_text: str, hi_text: str, en_text: str = "") -> tuple[
     return best, info
 
 
-def next_step(probs: dict, texts: dict, hint: str | None = None) -> tuple[str | None, list[str], dict]:
+def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = False) -> tuple[str | None, list[str], dict]:
     """The whole language decision as ONE pure function, used by the speech worker and by the tests alike.
     probs: Whisper (base) language shares; texts: what each specialist model has written so far ("gu", "hi", "en");
     hint: the language of the sentence before ("gu" or "hi"): its model is asked first, and when its words plainly agree no other model needs to listen.
+    sticky: the hint is the language this whole dictation has been in so far. Gujarati speakers use many Hindi-sounding words, and judging each sentence alone flipped single sentences into Hindi
+    letters in the middle of a Gujarati dictation, so within one dictation the language only changes when the words clearly say so (Hindi words in Gujarati letters, a real English share).
     Returns (language, [models still to run], scores). While the language is None, the listed models must write the start of the recording and the function is called again.
     The cheapest evidence is used first, so a plain Gujarati sentence needs one model and a plain Hindi or English one needs two or three."""
     en = probs.get("en", 0.0)
@@ -95,7 +97,7 @@ def next_step(probs: dict, texts: dict, hint: str | None = None) -> tuple[str | 
         return "mr", [], {"mr_share": round(probs["mr"], 2)}
     if hint == "hi" and "hi" in texts and en < 0.3:
         t = texts["hi"]
-        if len(t.split()) >= 2 and hits(t, HI) >= 0.12 and hits(t, GU_IN_DEVA) == 0 and hits(t, MR_ONLY) == 0:
+        if len(t.split()) >= 2 and hits(t, HI) >= (0.05 if sticky else 0.12) and hits(t, GU_IN_DEVA) == 0 and hits(t, MR_ONLY) == 0:
             return "hi", [], {"hi_words": round(hits(t, HI), 2)}
     if hint == "hi" and "hi" not in texts:
         return None, ["hi"], {}
@@ -105,10 +107,14 @@ def next_step(probs: dict, texts: dict, hint: str | None = None) -> tuple[str | 
     bad = sum(1 for w in _tokens(g) if w in HI_IN_GU)
     if gu_net >= 0.4 and words >= 3 and en < 0.3:                                # fluent Gujarati from the Gujarati model: nobody else needs to listen
         return "gu", [], {"gu_words": round(gu_net, 2)}
+    if hint == "gu" and sticky and words >= 2 and bad == 0 and en < 0.3:        # a Gujarati dictation stays Gujarati unless the words prove otherwise
+        return "gu", [], {"gu_words": round(gu_net, 2), "sticky": True}
     if hint == "gu" and gu_net >= 0.2 and words >= 3 and bad == 0 and en < 0.3:   # the last sentence was Gujarati too and these words agree (no Hindi words in Gujarati letters, no English share)
         return "gu", [], {"gu_words": round(gu_net, 2)}
     need = [m for m in (["hi"] + (["en"] if en >= 0.03 else [])) if m not in texts]
     if need:
         return None, need, {}
     best, scores = decide(probs, texts["gu"], texts["hi"], texts.get("en", ""))
+    if hint in ("gu", "hi") and best != hint and scores.get("runner_up") == hint and scores.get("margin", 1) < (0.6 if sticky else 0.35):
+        best = hint                                                              # a close call goes to the language of the sentence before
     return best, [], scores
