@@ -135,6 +135,11 @@ export const transcribe = async (blob: Blob, language?: string, final = false, h
   return fetch('/api/transcribe' + (q.size ? `?${q}` : ''), { method: 'POST', body: f }).then(j<{ text: string; language?: string; silent?: boolean; poor?: boolean }>)
 }
 
+export const refineText = async (blob: Blob, language: string) => {
+  const f = new FormData(); f.append('file', blob, 'rec.wav')
+  return fetch(`/api/transcribe/refine?language=${language}`, { method: 'POST', body: f }).then(j<{ text: string; model?: string | null }>)
+}
+
 export type Preview = {
   id: number; name: string; kind: string; has_original: boolean; text: string; truncated: boolean; note?: string
   type: 'pdf' | 'image' | 'audio' | 'video' | 'table' | 'slides' | 'markdown' | 'json' | 'text'

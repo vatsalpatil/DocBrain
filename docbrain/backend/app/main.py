@@ -745,6 +745,37 @@ def transcribe(file: UploadFile = File(...), language: str | None = None, final:
             except OSError: pass
 
 
+@app.post("/api/transcribe/refine")
+def transcribe_refine(file: UploadFile = File(...), language: str = "gu"):
+    """The accurate second reading of a dictation that was already shown quickly (see live_stt.refine). Slower; the browser swaps it in when it arrives."""
+    if language not in ("gu", "hi", "mr"):
+        raise HTTPException(422, "Unsupported language")
+    ext = os.path.splitext(file.filename or "")[1].lower() or ".wav"
+    data = file.file.read(MAX_MB * 1024 * 1024 + 1)
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as t:
+        t.write(data)
+    wav = None
+    try:
+        src = t.name
+        try:
+            wav, q = voice.conditioned_copy(t.name); src = wav
+            if q["silent"]:
+                return {"text": "", "language": language}
+        except Exception:
+            pass
+        got = live_stt.refine(src, language)
+        if not got:
+            return {"text": "", "language": language, "model": None}
+        return {"text": voice.fix_script(got[0].strip(), language), "language": language, "model": got[1]}
+    except Exception as e:
+        raise HTTPException(422, f"Could not refine the recording: {e}")
+    finally:
+        os.unlink(t.name)
+        if wav:
+            try: os.unlink(wav)
+            except OSError: pass
+
+
 import mimetypes
 
 mimetypes.add_type("audio/mp4", ".m4a"); mimetypes.add_type("video/quicktime", ".mov"); mimetypes.add_type("text/tab-separated-values", ".tsv")

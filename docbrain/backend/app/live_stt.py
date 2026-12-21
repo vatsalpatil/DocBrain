@@ -165,6 +165,17 @@ def transcribe(path: str, timeout: float = 300, language: str | None = None, fin
     return live.run(path, language=language, model=_live_model(language, final), timeout=timeout, vad=True, beam=5 if final else 1).get("text", "")
 
 
+def refine(path: str, language: str, timeout: float = 600) -> tuple[str, str] | None:
+    """The accurate second reading of a finished dictation (in the background worker, so the next dictation is not held up): the larger tuned model for the language the draft was
+    written in. -> (text, model) or None when there is no better model for it here."""
+    from . import stt_models
+    model = {"gu": "gu-medium" if stt_models.has_local("gu-medium") else None, "hi": "hi", "mr": "mr-small" if stt_models.has_local("mr-small") else None}.get(language)
+    if not model:
+        return None
+    r = batch.run(path, language=language, model=model, timeout=timeout, vad=True, beam=5)
+    return r.get("text", ""), model
+
+
 def transcribe_auto(path: str, timeout: float = 300, final: bool = False, hint: str | None = None, sticky: bool = False, careful: bool = False) -> tuple[str, str]:
     """Language not chosen: find it first (the detector compares what the Gujarati, Hindi and English models write, because Whisper alone calls short Gujarati "Hindi"),
     then decode once with the model made for that language. -> (text, language)"""

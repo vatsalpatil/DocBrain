@@ -49,6 +49,10 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
   useEffect(() => { localStorage.setItem('docbrain.dictLang', dictLang) }, [dictLang])
   const dict = useDictation((t) => setQ(`${baseRef.current}${baseRef.current && t ? ' ' : ''}${t}`), dictLang)
   const area = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {      // the accurate reading arrived: if the box still holds the draft, it is swapped in (otherwise the person edited it and gets a button instead)
+    const r = dict.refined; if (!r) return
+    if (q.includes(r.draft)) { setQ(q.replace(r.draft, r.better)); dict.clearRefined() }
+  }, [dict.refined]) // eslint-disable-line react-hooks/exhaustive-deps
   const abort = useRef<AbortController | null>(null)
   const msgsRef = useRef<Msg[]>([])
   msgsRef.current = msgs
@@ -223,11 +227,17 @@ export function Chat({ initial, onSave, hasDocs, recent, docs, folders, scope, o
       <div className="mx-auto w-full max-w-3xl pb-3 pl-3 pr-[calc(0.75rem+10px)] sm:pb-6 sm:pl-6 sm:pr-[calc(1.5rem+10px)]">
       <ScopePicker docs={docs} folders={folders} scope={scope} onChange={onScope} />
       {dict.error && <p role="alert" className="mb-1 text-xs text-red-400">{dict.error}</p>}
+      {dict.refined && !dict.active && (
+        <p className="mb-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground" role="status">
+          <span>A more accurate reading of your voice is ready.</span>
+          <button type="button" onClick={() => { setQ(`${baseRef.current}${baseRef.current ? ' ' : ''}${dict.refined!.better}`); dict.clearRefined() }} className="rounded-full border border-primary/60 px-2 py-0.5 text-primary hover:bg-primary/10">Use it</button>
+        </p>
+      )}
       {dict.heard && !dict.active && q.trim() && (
         <p className="mb-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground" role="status">
           <span>Heard as <b className="text-foreground">{DICT_LANGS.find((l) => l.id === dict.heard)?.sub ?? dict.heard}</b>. Not right? Understand it again as</span>
           {DICT_LANGS.filter((l) => l.id !== 'auto' && l.id !== dict.heard).map((l) => <button key={l.id} type="button" disabled={dict.busy} onClick={() => void dict.retry(l.id)} className="rounded-full border border-border px-2 py-0.5 text-foreground hover:border-primary hover:text-primary disabled:opacity-50" lang={l.id === 'en' ? undefined : l.id}>{l.label}</button>)}
-          {dict.busy && <Loader2 className="size-3 animate-spin" />}
+          {(dict.busy || dict.refining) && <span className="inline-flex items-center gap-1"><Loader2 className="size-3 animate-spin" />{dict.refining && !dict.busy ? 'checking with the accurate model…' : ''}</span>}
         </p>
       )}
       <form onSubmit={(e) => { e.preventDefault(); void send(q) }} className={cn('glass mb-2 flex flex-wrap items-end gap-2 rounded-2xl border p-2 transition focus-within:border-primary', dict.active ? 'border-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-primary)_25%,transparent)]' : 'border-border')}>

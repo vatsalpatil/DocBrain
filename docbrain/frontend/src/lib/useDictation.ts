@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { transcribe, warmupSTT } from '@/api'
+import { refineText, transcribe, warmupSTT } from '@/api'
 import { Segmenter, toWav16k } from '@/lib/liveChunks'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -26,6 +26,9 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const [busy, setBusy] = useState(false)
   const [eta, setEta] = useState({ left: 0, pct: 0 })      // while converting: seconds left (counts DOWN) and how far along, from an estimate that learns how fast this server is
   const last = useRef<Blob | null>(null)
+  const [refining, setRefining] = useState(false)             // the accurate second reading is running in the background
+  const [refined, setRefined] = useState<{ draft: string; better: string } | null>(null)
+  const refineGen = useRef(0)
   // live conversion: each sentence is sent as soon as the speaker pauses, so little is left to do when Done is pressed
   const live = useRef<{ seg?: Segmenter; proc?: ScriptProcessorNode; seq: number; texts: string[]; pending: number; lang: string; lastLen: number; waiters: (() => void)[]; poor?: boolean }>({ seq: 0, texts: [], pending: 0, lang: '', lastLen: 2, waiters: [] })
   const cb = useRef(onText); cb.current = onText
@@ -111,7 +114,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const start = useCallback(async () => {
     const x = s.current
     if (x.running) return
-    setError(''); setHeard(''); last.current = null
+    setError(''); setHeard(''); last.current = null; refineGen.current++; setRefining(false); setRefined(null)
     if (!navigator.mediaDevices?.getUserMedia) return setError(window.isSecureContext ? 'This browser cannot record audio.' : 'Recording needs a secure (https) address.')
     // the browser's own noise suppression smears consonant clusters (ક્ષ, શ્ર) and hurts speech recognition: it is off, and the server cleans the level and hum instead
     try { x.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false, channelCount: 1 } }) }
@@ -158,7 +161,20 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
       if (L.pending === 0 && base > 1) localStorage.setItem('docbrain.sttFactor', String(Math.min(4, Math.max(0.5, 0.5 * factor + 0.5 * ((Date.now() - t1) / 1000 / base)))))
       last.current = toWav16k(segm.everything, x.ctx?.sampleRate ?? 48000)
       const text = L.texts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
-      if (!x.muted && text) { cb.current(text); setHeard(L.lang || (langRef.current !== 'auto' ? langRef.current : '')); if (L.lang) localStorage.setItem('docbrain.lastSpoken', L.lang) }
+      if (!x.muted && text) {
+        cb.current(text); setHeard(L.lang || (langRef.current !== 'auto' ? langRef.current : '')); if (L.lang) localStorage.setItem('docbrain.lastSpoken', L.lang)
+        // fast draft first, accuracy second: the larger model reads the whole recording in the background and its text replaces the draft when it is better
+        const rl = L.lang || (langRef.current !== 'auto' ? langRef.current : ''), wav = last.current, gen = ++refineGen.current
+        if (wav && ['gu', 'hi', 'mr'].includes(rl)) {
+          setRefining(true); setRefined(null)
+          void refineText(wav, rl).then((r) => {
+            const better = (r.text || '').trim()
+            if (gen !== refineGen.current || !better || better === text) return
+            if (better.split(/\s+/).length < 0.7 * text.split(/\s+/).length) return        // a shorter text means words were lost: keep the draft
+            setRefined({ draft: text, better })
+          }).catch(() => {}).finally(() => { if (gen === refineGen.current) setRefining(false) })
+        }
+      }
       else if (!x.muted && (x.peak ?? 0) <= 3) setError('No sound was picked up. Check that your microphone is not muted, then try again.')
       else if (!x.muted) setError(L.poor ? 'Your voice was too quiet, or the room too noisy, to make out any words. Move closer to the microphone (or to a quieter place) and try again.' : 'No words were recognised. Speak a little closer to the microphone and try again.')
       cleanup(); return
@@ -198,10 +214,10 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   }, [busy])
 
   /** Stop without delivering any more text (used when the message is sent mid-dictation). */
-  const cancel = useCallback(() => { s.current.muted = true; s.current.running = false; setHeard(''); last.current = null; try { s.current.rec?.abort?.() } catch { /* ignore */ } cleanup() }, [cleanup])
+  const cancel = useCallback(() => { s.current.muted = true; s.current.running = false; setHeard(''); last.current = null; refineGen.current++; setRefining(false); setRefined(null); try { s.current.rec?.abort?.() } catch { /* ignore */ } cleanup() }, [cleanup])
 
   /** While "finishing": stop waiting and keep the text that is already there. */
   const skip = useCallback(() => { s.current.muted = true; cleanup() }, [cleanup])
 
-  return { phase, active: phase !== 'idle', engine, seconds, eta, error, analyser, heard, busy, retry, start, stop, cancel, skip }
+  return { phase, active: phase !== 'idle', engine, seconds, eta, error, analyser, heard, busy, retry, refining, refined, clearRefined: () => setRefined(null), start, stop, cancel, skip }
 }

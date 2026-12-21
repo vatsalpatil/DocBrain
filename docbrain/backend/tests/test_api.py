@@ -1460,3 +1460,14 @@ def test_real_marathi_recording_is_found_through_the_marathi_model_in_thorough_m
     assert langid.next_step(probs, {}, None, False, False, True)[1][:3] == ["gu", "hi", "mr"]         # thorough: every candidate model writes the start
     assert langid.next_step(probs, {"gu": gu, "hi": hi, "mr": mr}, None, False, False, True)[0] == "mr"
     assert langid.next_step(probs, {"gu": gu, "hi": hi, "mr": ""}, None, False, False, True)[0] in ("gu", "hi")      # no Marathi model on this server: the rules as before
+
+
+def test_accurate_second_reading_is_offered_for_indian_languages_and_swapped_in_by_the_browser(client, monkeypatch):
+    from app import live_stt
+    seen = {}
+    monkeypatch.setattr(live_stt, "refine", lambda path, language, timeout=600: (seen.setdefault("lang", language), ("मुझे इंडिया के सारे बैंक्स की डिटेल चाहिए", "hi"))[1])
+    r = client.post("/api/transcribe/refine?language=hi", files={"file": ("rec.wav", b"not audio")})
+    assert r.status_code == 200 and r.json()["text"].startswith("मुझे इंडिया") and r.json()["model"] == "hi" and seen["lang"] == "hi"
+    assert client.post("/api/transcribe/refine?language=fr", files={"file": ("rec.wav", b"x")}).status_code == 422
+    monkeypatch.setattr(live_stt, "refine", lambda path, language, timeout=600: None)                        # no better model on this server: nothing to swap in
+    assert client.post("/api/transcribe/refine?language=gu", files={"file": ("rec.wav", b"x")}).json()["text"] == ""
