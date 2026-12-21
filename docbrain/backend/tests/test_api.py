@@ -1487,3 +1487,17 @@ def test_ai_judge_never_picks_english_from_invented_english_or_judges_fragments(
     seen.clear()
     voice.ai_language_judge(long_texts, {"en": 0.6})
     assert "Super simple" in seen["prompt"]
+
+
+def test_marathi_is_found_when_several_models_let_a_marathi_only_word_slip_through():
+    """Live #44: the Marathi model fell into a loop, but "मी", "આહે", "मी" appeared in the Gujarati, Hindi and Marathi attempts alike."""
+    from app import langid
+    gu = "માર્ગનાઓ વચ્ચે મી એક ડેટા સ્પેશિયલિસ્ટ હાઇ અને મીટી વચ્ચે વર્ષ પાસે સાથે જ બાળકોને સત્તર કરતા હતા તેને સંકલ્પ"
+    hi = "मझ में नाव अक्सर आए मी एक डेटा स्पेशलिस्ट हाई अनीम मिश्र से वच्छ तीन वर्षों पासवान यह काम मजे"
+    mr = "मजन नाव वत्सल आहे. मी एक डेटा अगरात अ ज्ञाची आई. अणिम मिश शेवटचे अगेवगगगगगगगग ती मरच पासोन. या काम नदे."
+    probs = {"en": .02, "hi": .9, "gu": 0, "mr": 0}
+    assert langid.marathi_votes({"gu": gu, "hi": hi, "mr": mr}) == 3
+    assert langid.next_step(probs, {"gu": gu, "hi": hi, "mr": mr}, None, False, False, True)[0] == "mr"
+    gujarati = {"gu": "હું કંપનીમાં છેલ્લા છ વર્ષથી કામ કરું છું અને બહુ ખુશ છે", "hi": "मैं हरीश कृष्णा कंपनी मार्क छिल्लात छह वरिष्टि काम करूचा", "mr": "म्हण हरेक्रिष्णा कंपनीमा चल्ला छोव अरस्थी ताम"}
+    assert langid.marathi_votes(gujarati) == 0 and langid.next_step(probs, gujarati, None, False, False, True)[0] in ("gu", "hi")
+    assert langid.marathi_votes({"gu": "તમે કઈ ભાષા બોલો છો", "hi": "आप कौन सी भाषा बोलते हैं", "mr": ""}) == 0

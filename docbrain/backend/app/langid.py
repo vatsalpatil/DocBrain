@@ -82,6 +82,21 @@ def decide(probs: dict, gu_text: str, hi_text: str, en_text: str = "") -> tuple[
     return best, info
 
 
+MR_WORDS_GU = {"મી", "મલા", "આહે", "આહેત", "તુમ્હી", "આણિ", "આણી", "આમ્હી", "નાહી", "મધ્યે", "સાઠી"}    # the same Marathi little words as the Gujarati model spells them
+
+
+def marathi_votes(texts: dict) -> int:
+    """How many of the attempts contain a Marathi-only little word (मी, आहे, आणि, तुम्ही...)? Hindi and Gujarati do not use these, but every model that listens to Marathi
+    tends to let one slip through, in its own letters, even when the rest of its attempt is nonsense."""
+    n = 0
+    for k in ("hi", "mr"):
+        if hits(texts.get(k, ""), MR_ONLY) > 0:
+            n += 1
+    if any(w in MR_WORDS_GU for w in _tokens(texts.get("gu", ""))):
+        n += 1
+    return n
+
+
 def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = False, careful: bool = False, thorough: bool = False) -> tuple[str | None, list[str], dict]:
     """The whole language decision as ONE pure function, used by the speech worker and by the tests alike.
     probs: Whisper (base) language shares; texts: what each specialist model has written so far ("gu", "hi", "en");
@@ -97,7 +112,10 @@ def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = 
             return None, need, {}
         best, scores = decide(probs, texts["gu"], texts["hi"], texts.get("en", ""))
         mt = texts.get("mr", "")
-        if best in ("gu", "hi") and mt and hits(mt, MR_ONLY) >= 0.12 and hits_gu(texts["gu"]) < 0.4 and hits(texts["hi"], HI) < 0.3:
+        votes = marathi_votes(texts)
+        if best in ("gu", "hi") and votes >= 2 and hits_gu(texts["gu"]) < 0.4 and hits(texts["hi"], HI) < 0.3:
+            best = "mr"; scores = {**scores, "mr_votes": votes}                    # two or more models let a Marathi-only word slip through
+        elif best in ("gu", "hi") and mt and hits(mt, MR_ONLY) >= 0.12 and hits_gu(texts["gu"]) < 0.4 and hits(texts["hi"], HI) < 0.3:
             best = "mr"                                           # the Marathi model wrote real Marathi words (आहे, आणि, मी...) and nobody else wrote fluent Gujarati or Hindi
             scores = {**scores, "mr_words": round(hits(mt, MR_ONLY), 2)}
         return best, [], scores

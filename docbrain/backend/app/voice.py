@@ -410,7 +410,9 @@ def ai_language_judge(texts: dict, probs: dict) -> tuple[str, float] | None:
     None when no AI is available or its answer is unusable; the rule based choice then stands."""
     if not settings.api_key():
         return None
-    cands = {k: (texts.get(k) or "").strip() for k in ("gu", "hi", "mr", "en")}
+    def tidy(t: str) -> str:
+        return re.sub(r"(.)\1{2,}", r"\1", (t or "").strip())[:240]       # (a model stuck in a loop writes the same letter again and again: that confuses the reader)
+    cands = {k: tidy(texts.get(k)) for k in ("gu", "hi", "mr", "en")}
     if probs.get("en", 0.0) < 0.3:
         cands["en"] = ""                       # forcing English onto other speech gives fluent invented English: it is only offered when Whisper itself hears real English
     if sum(1 for v in cands.values() if v) < 2:
@@ -431,10 +433,11 @@ def ai_language_judge(texts: dict, probs: dict) -> tuple[str, float] | None:
         raw = ai.complete(sys_p, "\n".join(lines), max_tokens=200, timeout=40, models=3)
         if raw:
             break
-    m = re.search(r"\b(gu|hi|mr|en)\b", (raw or "").lower()) or re.search(r'"language"\s*:\s*"(gu|hi|mr|en)"', (raw or "").lower())
+    low = (raw or "").lower()
+    m = re.search(r"\b(gu|hi|mr|en)\b", low) or re.search(r"\b(gujarati|hindi|marathi|english)\b", low)
     if not m:
         return None
-    lang = m.group(1)
+    lang = {"gujarati": "gu", "hindi": "hi", "marathi": "mr", "english": "en"}.get(m.group(1), m.group(1))
     try:
         conf = float((_json_from(raw) or {}).get("confidence", 0.8))   # (the plain answer has no number: it counts as 0.8)
     except (TypeError, ValueError, AttributeError):
