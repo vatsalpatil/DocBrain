@@ -1471,3 +1471,19 @@ def test_accurate_second_reading_is_offered_for_indian_languages_and_swapped_in_
     assert client.post("/api/transcribe/refine?language=fr", files={"file": ("rec.wav", b"x")}).status_code == 422
     monkeypatch.setattr(live_stt, "refine", lambda path, language, timeout=600: None)                        # no better model on this server: nothing to swap in
     assert client.post("/api/transcribe/refine?language=gu", files={"file": ("rec.wav", b"x")}).json()["text"] == ""
+
+
+def test_ai_judge_never_picks_english_from_invented_english_or_judges_fragments(monkeypatch):
+    """Live: a short Gujarati fragment (#54) was judged English because the forced-English attempt read fluently ("Super simple to set them up")."""
+    from app import ai, settings, voice
+    monkeypatch.setattr(settings, "api_key", lambda: "sk-or-x")
+    seen = {}
+    monkeypatch.setattr(ai, "complete", lambda sys_p, user, **k: (seen.setdefault("prompt", user), '{"language": "en", "confidence": 0.95}')[1])
+    texts = {"gu": "શું તમે", "hi": "चुभाषा बोलो तुम्हे", "mr": "", "en": "Super simple to set them up."}
+    assert voice.ai_language_judge(texts, {"en": 0.02}) is None                      # fragments: too little to judge
+    long_texts = {"gu": "કઈ ભાષા બોલતા આવડે છે તમને શું", "hi": "कही बाई से बोलता हु न इसका में", "mr": "", "en": "Super simple to set them up and use."}
+    r = voice.ai_language_judge(long_texts, {"en": 0.02})
+    assert "Attempt C" in seen["prompt"] and "Super simple" not in seen["prompt"]       # the English attempt is not even shown when Whisper hears no English
+    seen.clear()
+    voice.ai_language_judge(long_texts, {"en": 0.6})
+    assert "Super simple" in seen["prompt"]
