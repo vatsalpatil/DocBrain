@@ -228,9 +228,9 @@ class Engine:
         probs = {k: v / z for k, v in probs.items()}
         top = max(probs, key=probs.get)
         from app import langid
-        clip = audio[: 16000 * 15]
+        clip = audio[: 16000 * (8 if thorough else 15)]            # (the Voice Lab judges the language from the first 8 seconds: four models listen, and more audio only adds waiting)
         text: dict = {}
-        whole = len(audio) <= 16000 * 15
+        whole = len(clip) >= len(audio)
         models = {"gu": ("gu", "gu"), "hi": ("hi-fast", "hi"), "en": ("small", "en"), "mr": ("mr-small", "mr")}
         while True:
             best, need, scores = langid.next_step(probs, text, hint, sticky, careful, thorough)       # the decision itself lives in langid.py, where it is tested on recorded clips
