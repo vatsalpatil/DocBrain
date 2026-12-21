@@ -404,6 +404,32 @@ def fallback_model(language: str | None, accuracy: str | None) -> str | None:
     return pick_model(language, nxt) if nxt else None
 
 
+def ai_language_judge(texts: dict, probs: dict) -> tuple[str, float] | None:
+    """A second reader for the language: several speech models each tried to write the start of the recording (Gujarati, Hindi, English letters); the AI model, which knows the languages,
+    says which attempt reads as natural sentences of a real language and so which language was spoken (the rules cannot tell short Gujarati, Hindi and Marathi apart reliably).
+    None when no AI is available or its answer is unusable; the rule based choice then stands."""
+    if not settings.api_key():
+        return None
+    cands = {k: (texts.get(k) or "").strip() for k in ("gu", "hi", "mr", "en")}
+    if sum(1 for v in cands.values() if v) < 2:
+        return None
+    lines = [f"Attempt A (a Gujarati speech model, Gujarati letters): {cands['gu'] or '(nothing)'}",
+             f"Attempt B (a Hindi speech model, Devanagari letters): {cands['hi'] or '(nothing)'}",
+             f"Attempt C (an English speech model): {cands['en'] or '(nothing)'}"]
+    if cands["mr"]:
+        lines.append(f"Attempt D (a Marathi speech model, Devanagari letters): {cands['mr']}")
+    sys_p = ("Several speech recognition models listened to the SAME short audio, each forced to write in its own language, so at least two attempts are wrong and may be fluent-looking nonsense. "
+             "Decide which language was really spoken: gu (Gujarati), hi (Hindi), mr (Marathi) or en (English). Clues: the attempt in the right language forms natural words and grammar; "
+             "Marathi shows in the Devanagari attempt (आहे, आणि, मी, तुम्ही, केले, काय); English speech makes the Gujarati and Hindi attempts short or odd and the English attempt natural; "
+             "Gujarati makes the Gujarati attempt natural (છે, તમે, મને, શું, કઈ). Reply with JSON only: {\"language\":\"gu|hi|mr|en\",\"confidence\":0.0-1.0}.")
+    d = _json_from(ai.complete(sys_p, "\n".join(lines), max_tokens=200, timeout=25, models=2) or "")
+    try:
+        lang, conf = str(d["language"]).strip().lower(), float(d.get("confidence", 0))
+    except (TypeError, KeyError, ValueError):
+        return None
+    return (lang, conf) if lang in ("gu", "hi", "mr", "en") else None
+
+
 def build_report(path: str, name: str, **kw) -> dict:
     tmp: list[str] = []
     try:
@@ -453,8 +479,12 @@ def _build_report(path: str, name: str, tmp: list, *, language: str | None = Non
     detected = None
     if lang_arg is None:
         prog(0.06, "Detecting the language")
-        detected = live_stt.detect(path, on_event=lambda m: on_event(m, 0.05, 0.2, "Detecting the language"), careful=audio_q["poor"])
+        detected = live_stt.detect(path, on_event=lambda m: on_event(m, 0.05, 0.2, "Detecting the language"), careful=audio_q["poor"], thorough=True)
         lang_guess = detected["language"]
+        judged = ai_language_judge(detected.get("texts") or {}, detected.get("probs") or {})
+        if judged and judged[0] != lang_guess and judged[1] >= 0.7:
+            detected["rule_language"] = lang_guess; detected["judge"] = judged[0]
+            lang_guess = detected["language"] = judged[0]               # the AI reader overrules the rules only when it is sure
     else:
         lang_guess = lang_arg
     model, used_level, lowered = model_that_fits(lang_guess, accuracy)
@@ -615,7 +645,7 @@ def _build_report(path: str, name: str, tmp: list, *, language: str | None = Non
     rep = {
         "name": name, "language": lang, "language_name": LANG_NAMES.get(lang, lang),
         "language_probability": round(max((detected or {}).get("probs", {}).values(), default=0.0), 2) if detected else None,
-        "language_chosen_by": "you" if lang_arg else "detection", "language_scores": (detected or {}).get("scores"),
+        "language_chosen_by": "you" if lang_arg else ("detection and AI" if (detected or {}).get("judge") else "detection"), "language_scores": (detected or {}).get("scores"),
         "language_confident": True if lang_arg else bool((detected or {}).get("confident", True)), "language_runner_up": (detected or {}).get("runner_up"),
         "sentiment_by": who, "unsure_segments": sum(1 for s in segs if s.get("unsure")),
         "duration": round(total, 1), "model": model, "accuracy_level": level_of(accuracy), "accuracy_lowered": lowered, "translation_engine": engine if non_en else None, "audio_quality": audio_q, "recording_quality_warning": bool(segs and sum(1 for s in segs if s.get("unsure")) / len(segs) > 0.4), "ai_used": who == "ai" or bool(info),

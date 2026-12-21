@@ -213,7 +213,7 @@ class Engine:
             r = _decode(model, audio, req, lambda _m: None, True, lang)
         return r
 
-    def detect(self, path: str, hint: str | None = None, sticky: bool = False, careful: bool = False) -> dict:
+    def detect(self, path: str, hint: str | None = None, sticky: bool = False, careful: bool = False, thorough: bool = False) -> dict:
         """Which language is spoken, among English, Hindi, Gujarati and Marathi (what this app supports).
         Whisper's own detection mixes up Gujarati, Hindi and Marathi (they sound alike and share words), and Gujarati mixed with English is worse still.
         So: take Whisper's probabilities restricted to those four; when they are not decisive, let each plausible specialist model transcribe the start
@@ -231,13 +231,15 @@ class Engine:
         clip = audio[: 16000 * 15]
         text: dict = {}
         whole = len(audio) <= 16000 * 15
-        models = {"gu": ("gu", "gu"), "hi": ("hi-fast", "hi"), "en": ("small", "en")}
+        models = {"gu": ("gu", "gu"), "hi": ("hi-fast", "hi"), "en": ("small", "en"), "mr": ("mr-small", "mr")}
         while True:
-            best, need, scores = langid.next_step(probs, text, hint, sticky, careful)       # the decision itself lives in langid.py, where it is tested on recorded clips
+            best, need, scores = langid.next_step(probs, text, hint, sticky, careful, thorough)       # the decision itself lives in langid.py, where it is tested on recorded clips
             if best:
                 break
             for key in need:
                 name, lang = models[key]
+                if key == "mr" and not stt_models.has_local("mr-small"):
+                    text[key] = ""; continue                      # (the tuned Marathi model is only on servers that have it; no big general model just to look)
                 text[key] = _decode(self.get(name), clip, {"beam": 1}, lambda _m: None, False, lang)["text"]
         return {"language": best, "probs": probs, "scores": scores, "confident": best == "en" or scores.get("margin", 1) >= 0.35 or "gu_words" in scores, "runner_up": scores.get("runner_up"),
                 "texts": text, "whole": whole}       # `texts` covers the whole recording when `whole`: a short dictation needs no second pass
@@ -314,7 +316,7 @@ def serve() -> None:
                         eng.get(req["preload"])
                     emit({"preloaded": req["preload"]})
                 elif req.get("detect"):
-                    emit(eng.detect(req["detect"], req.get("hint"), bool(req.get("sticky")), bool(req.get("careful"))))
+                    emit(eng.detect(req["detect"], req.get("hint"), bool(req.get("sticky")), bool(req.get("careful")), bool(req.get("thorough"))))
                 elif "translate" in req:
                     emit({"translations": eng.translate(req["translate"], req.get("lang", "hi"), bool(req.get("small")))})
                 else:

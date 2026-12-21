@@ -189,10 +189,10 @@ def analyze(path: str, **kw) -> dict:
     return batch.run(path, **kw)
 
 
-def detect(path: str, on_event=None, careful: bool = False) -> dict:
+def detect(path: str, on_event=None, careful: bool = False, thorough: bool = False) -> dict:
     """Language spoken among English, Hindi, Gujarati and Marathi: {"language", "probs", "scores"}. careful: the recording is very quiet or noisy, so Whisper's "this is English" is not believed
     (it says English for plain noise) and the models must really find words."""
-    return batch.call({"detect": path, **({"careful": True} if careful else {})}, on_event=on_event)
+    return batch.call({"detect": path, **({"careful": True} if careful else {}), **({"thorough": True} if thorough else {})}, on_event=on_event)
 
 
 def translate(texts: list[str], lang: str, on_event=None, small: bool = False) -> list[str]:

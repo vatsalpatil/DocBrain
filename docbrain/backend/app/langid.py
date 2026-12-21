@@ -82,7 +82,7 @@ def decide(probs: dict, gu_text: str, hi_text: str, en_text: str = "") -> tuple[
     return best, info
 
 
-def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = False, careful: bool = False) -> tuple[str | None, list[str], dict]:
+def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = False, careful: bool = False, thorough: bool = False) -> tuple[str | None, list[str], dict]:
     """The whole language decision as ONE pure function, used by the speech worker and by the tests alike.
     probs: Whisper (base) language shares; texts: what each specialist model has written so far ("gu", "hi", "en");
     hint: the language of the sentence before ("gu" or "hi"): its model is asked first, and when its words plainly agree no other model needs to listen.
@@ -91,6 +91,16 @@ def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = 
     Returns (language, [models still to run], scores). While the language is None, the listed models must write the start of the recording and the function is called again.
     The cheapest evidence is used first, so a plain Gujarati sentence needs one model and a plain Hindi or English one needs two or three."""
     en = probs.get("en", 0.0)
+    if thorough and not hint:                       # Voice Lab: accuracy first, every candidate model writes the sentence and the best reader decides
+        need = [m for m in ["gu", "hi", "mr"] + (["en"] if en >= 0.03 else []) if m not in texts]
+        if need:
+            return None, need, {}
+        best, scores = decide(probs, texts["gu"], texts["hi"], texts.get("en", ""))
+        mt = texts.get("mr", "")
+        if best in ("gu", "hi") and mt and hits(mt, MR_ONLY) >= 0.12 and hits_gu(texts["gu"]) < 0.4 and hits(texts["hi"], HI) < 0.3:
+            best = "mr"                                           # the Marathi model wrote real Marathi words (आहे, आणि, मी...) and nobody else wrote fluent Gujarati or Hindi
+            scores = {**scores, "mr_words": round(hits(mt, MR_ONLY), 2)}
+        return best, [], scores
     if max(probs, key=probs.get) == "en" and en >= 0.7 and not careful:      # (careful = very quiet or noisy audio, where Whisper calls plain noise English)
         # Whisper can be sure it is English when it is not (real Gujarati speech with English-sounding words was called English and then "translated" into an invented English text),
         # so the Gujarati model gets one quick look first: fluent Gujarati from it means Gujarati. English speech makes it write little or nothing sensible.

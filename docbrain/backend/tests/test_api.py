@@ -991,7 +991,7 @@ def _fake_speech(monkeypatch, lang="gu", segs=None, detected=None, confident=Tru
     monkeypatch.setattr(voice, "decode", lambda p: np_concat())
     segs = segs or [{"start": 0.0, "end": 2.0, "text": "नमस्ते मैं ठीक हूँ", "logprob": logprob}, {"start": 2.0, "end": 4.0, "text": "यह बहुत बुरा है", "logprob": logprob}]
     calls = {"analyze": [], "detect": 0, "translate": []}
-    def fake_detect(path, on_event=None, careful=False):
+    def fake_detect(path, on_event=None, careful=False, thorough=False):
         calls["detect"] += 1
         return {"language": detected or lang, "probs": {lang: 0.6}, "scores": {}, "confident": confident, "runner_up": "hi"}
     def fake_analyze(path, language=None, model=None, **kw):
@@ -1432,3 +1432,31 @@ def test_whisper_being_sure_it_is_english_does_not_beat_fluent_gujarati():
     assert langid.next_step(sure_en, {"gu": "કઈ ભાષા બોલતા આવડે છે તમને"})[0] == "gu"
     assert langid.next_step(sure_en, {"gu": "કે મોજા કંપની"})[0] == "en"                                  # real English: the Gujarati model writes little that makes sense
     assert langid.next_step(sure_en, {"gu": ""}, None, False, True)[0] != "en"                          # a very noisy recording: no English without words
+
+
+def test_ai_reads_the_candidates_and_overrules_the_rules_only_when_sure(monkeypatch):
+    from app import ai, settings, voice
+    monkeypatch.setattr(settings, "api_key", lambda: "sk-or-x")
+    texts = {"gu": "માર્ગલ મી દેટા સ્પેશિયલિસ્ટ હાઇ અને", "hi": "मजनाव वतसल आहे, मी एक डेटा स्फेशलिष्ट आहे, आणि", "en": ""}
+    monkeypatch.setattr(ai, "complete", lambda *a, **k: '{"language": "mr", "confidence": 0.9}')
+    assert voice.ai_language_judge(texts, {}) == ("mr", 0.9)
+    monkeypatch.setattr(ai, "complete", lambda *a, **k: "I think it is Marathi")                 # unusable answer: the rules stand
+    assert voice.ai_language_judge(texts, {}) is None
+    monkeypatch.setattr(ai, "complete", lambda *a, **k: '{"language": "xx", "confidence": 1}')
+    assert voice.ai_language_judge(texts, {}) is None
+    assert voice.ai_language_judge({"gu": "x", "hi": "", "en": ""}, {}) is None                        # one attempt is nothing to compare
+    monkeypatch.setattr(settings, "api_key", lambda: None)
+    assert voice.ai_language_judge(texts, {}) is None                                                  # no key: the rules decide
+
+
+def test_real_marathi_recording_is_found_through_the_marathi_model_in_thorough_mode():
+    """Recording #44 (a real Marathi voice) was read as Gujarati: the Gujarati model wrote fluent-looking letters. The Marathi model wrote real Marathi words."""
+    from app import langid
+    gu = "માર્ગલ મી દેટા સ્પેશિયલિસ્ટ હાઇ અને મીવાડી વર્ષ પાસો કામ મળે હાઈ અને મારા કામ કરે છે ખૂબ જ આવડતા થેન્ક યું"
+    hi = "मजनव वत्सल आयेगा मी एक डेटा स्पेशलिस्ट हाई अनीम मिस शिवाच्य तीन वर्षों पासवान ये काम मजे आये। ये काम करे जो खोजा बढ़ता है thank you"
+    mr = "मजनाव वत्सल आहे. मी एक देटा ज्ञाचे अळेचे अळे अणिमी शेवटचे अनिमी शेवट तीम वर्षे पासून. ले काम नदे. आहे आणि म्हणा एकाम कर्याचु खुभ जावडता. ताई"
+    probs = {"en": .02, "hi": .9, "gu": 0, "mr": 0}
+    assert langid.next_step(probs, {})[1] == ["gu"]
+    assert langid.next_step(probs, {}, None, False, False, True)[1][:3] == ["gu", "hi", "mr"]         # thorough: every candidate model writes the start
+    assert langid.next_step(probs, {"gu": gu, "hi": hi, "mr": mr}, None, False, False, True)[0] == "mr"
+    assert langid.next_step(probs, {"gu": gu, "hi": hi, "mr": ""}, None, False, False, True)[0] in ("gu", "hi")      # no Marathi model on this server: the rules as before
