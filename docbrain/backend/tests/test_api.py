@@ -1422,3 +1422,13 @@ def test_speech_is_cut_into_phrases_at_pauses_even_in_a_noisy_room():
     assert len(W._split(x[: 16000 * 2])) == 1
     quiet = (rng.standard_normal(16000 * 6) * 0.2).astype("float32")                    # speech barely above the noise: no pauses to find, no pieces invented
     assert len(W._split(quiet)) == 1
+
+
+def test_whisper_being_sure_it_is_english_does_not_beat_fluent_gujarati():
+    """The recruiter's Voice Lab run said English and 'translated' a short Gujarati question into an invented English text."""
+    from app import langid
+    sure_en = {"en": .92, "hi": .06, "gu": 0, "mr": 0}
+    assert langid.next_step(sure_en, {})[1] == ["gu"]                                                   # the Gujarati model looks first
+    assert langid.next_step(sure_en, {"gu": "કઈ ભાષા બોલતા આવડે છે તમને"})[0] == "gu"
+    assert langid.next_step(sure_en, {"gu": "કે મોજા કંપની"})[0] == "en"                                  # real English: the Gujarati model writes little that makes sense
+    assert langid.next_step(sure_en, {"gu": ""}, None, False, True)[0] != "en"                          # a very noisy recording: no English without words

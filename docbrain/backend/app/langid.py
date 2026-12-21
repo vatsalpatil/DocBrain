@@ -92,7 +92,12 @@ def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = 
     The cheapest evidence is used first, so a plain Gujarati sentence needs one model and a plain Hindi or English one needs two or three."""
     en = probs.get("en", 0.0)
     if max(probs, key=probs.get) == "en" and en >= 0.7 and not careful:      # (careful = very quiet or noisy audio, where Whisper calls plain noise English)
-        return "en", [], {}
+        # Whisper can be sure it is English when it is not (real Gujarati speech with English-sounding words was called English and then "translated" into an invented English text),
+        # so the Gujarati model gets one quick look first: fluent Gujarati from it means Gujarati. English speech makes it write little or nothing sensible.
+        if "gu" not in texts:
+            return None, ["gu"], {}
+        if not (hits_gu(texts["gu"]) >= 0.4 and len(texts["gu"].split()) >= 3):
+            return "en", [], {}
     if probs.get("mr", 0.0) >= 0.6:               # Whisper is rarely sure about Marathi (on recorded Gujarati and Hindi it never gave Marathi more than 27 %), so when it is, believe it
         return "mr", [], {"mr_share": round(probs["mr"], 2)}
     if hint == "hi" and "hi" in texts and en < 0.3:
