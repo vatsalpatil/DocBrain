@@ -77,7 +77,7 @@ def condition(x: np.ndarray) -> tuple[np.ndarray, dict]:
     """Make a microphone recording easier for the speech model, and describe how good it was.
     Only the copy given to the speech model is changed (hum below 70 Hz removed, quiet speech raised to a normal level, never clipped);
     the tone of voice is still measured on the untouched samples, because loudness is part of the tone."""
-    info = {"level_db": -90.0, "gain_db": 0.0, "clipped_pct": 0.0, "too_quiet": False, "silent": False, "noisy": False}
+    info = {"level_db": -90.0, "gain_db": 0.0, "clipped_pct": 0.0, "too_quiet": False, "silent": False, "noisy": False, "snr_db": 0.0, "poor": False}
     if len(x) < 1600:
         return x, info
     peak = float(np.abs(x).max())
@@ -97,6 +97,8 @@ def condition(x: np.ndarray) -> tuple[np.ndarray, dict]:
     info["level_db"] = round(speech, 1)
     info["noisy"] = bool(speech - quiet < 12 and speech > -45)      # speech barely above the background
     info["too_quiet"] = speech < -42
+    info["snr_db"] = round(speech - quiet, 1)
+    info["poor"] = bool(speech - quiet < 10 or speech < -50)          # too little voice above the room: models then invent words from the noise
     gain = float(np.clip(-20 - speech, 0, 30))         # lift speech to about -20 dB, at most 30 dB
     ypk = float(np.abs(y).max()) + 1e-9
     gain = min(gain, 20 * math.log10(0.95 / ypk))     # never past full scale
@@ -451,7 +453,7 @@ def _build_report(path: str, name: str, tmp: list, *, language: str | None = Non
     detected = None
     if lang_arg is None:
         prog(0.06, "Detecting the language")
-        detected = live_stt.detect(path, on_event=lambda m: on_event(m, 0.05, 0.2, "Detecting the language"))
+        detected = live_stt.detect(path, on_event=lambda m: on_event(m, 0.05, 0.2, "Detecting the language"), careful=audio_q["poor"])
         lang_guess = detected["language"]
     else:
         lang_guess = lang_arg
@@ -473,7 +475,7 @@ def _build_report(path: str, name: str, tmp: list, *, language: str | None = Non
     lang = lang_guess
     segs = [s for s in res.get("segments", []) if s["text"].strip()] or ([{"start": 0.0, "end": round(total, 2), "text": res.get("text", "").strip(), "logprob": -0.5}] if res.get("text", "").strip() else [])
     if not segs:
-        raise RuntimeError("No speech was found in that recording.")
+        raise RuntimeError("No clear speech could be made out in that recording." + (" The voice is very quiet or the room very noisy: record again closer to the microphone in a quieter place, or upload a clearer file." if audio_q["poor"] else ""))
     for s in segs:
         s["text"] = fix_script(s["text"], lang)
     segs = split_sentences(segs)

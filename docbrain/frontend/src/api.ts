@@ -132,7 +132,7 @@ export const transcribe = async (blob: Blob, language?: string, final = false, h
   const q = new URLSearchParams()
   if (language && language !== 'auto') q.set('language', language); else if (hint) { q.set('hint', hint); if (sticky) q.set('sticky', 'true') }     // hint: the language of the last sentence, tried first so Auto needs one pass
   if (final) q.set('final', 'true')
-  return fetch('/api/transcribe' + (q.size ? `?${q}` : ''), { method: 'POST', body: f }).then(j<{ text: string; language?: string; silent?: boolean }>)
+  return fetch('/api/transcribe' + (q.size ? `?${q}` : ''), { method: 'POST', body: f }).then(j<{ text: string; language?: string; silent?: boolean; poor?: boolean }>)
 }
 
 export type Preview = {

@@ -991,7 +991,7 @@ def _fake_speech(monkeypatch, lang="gu", segs=None, detected=None, confident=Tru
     monkeypatch.setattr(voice, "decode", lambda p: np_concat())
     segs = segs or [{"start": 0.0, "end": 2.0, "text": "नमस्ते मैं ठीक हूँ", "logprob": logprob}, {"start": 2.0, "end": 4.0, "text": "यह बहुत बुरा है", "logprob": logprob}]
     calls = {"analyze": [], "detect": 0, "translate": []}
-    def fake_detect(path, on_event=None):
+    def fake_detect(path, on_event=None, careful=False):
         calls["detect"] += 1
         return {"language": detected or lang, "probs": {lang: 0.6}, "scores": {}, "confident": confident, "runner_up": "hi"}
     def fake_analyze(path, language=None, model=None, **kw):

@@ -27,7 +27,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
   const [eta, setEta] = useState({ left: 0, pct: 0 })      // while converting: seconds left (counts DOWN) and how far along, from an estimate that learns how fast this server is
   const last = useRef<Blob | null>(null)
   // live conversion: each sentence is sent as soon as the speaker pauses, so little is left to do when Done is pressed
-  const live = useRef<{ seg?: Segmenter; proc?: ScriptProcessorNode; seq: number; texts: string[]; pending: number; lang: string; lastLen: number; waiters: (() => void)[] }>({ seq: 0, texts: [], pending: 0, lang: '', lastLen: 2, waiters: [] })
+  const live = useRef<{ seg?: Segmenter; proc?: ScriptProcessorNode; seq: number; texts: string[]; pending: number; lang: string; lastLen: number; waiters: (() => void)[]; poor?: boolean }>({ seq: 0, texts: [], pending: 0, lang: '', lastLen: 2, waiters: [] })
   const cb = useRef(onText); cb.current = onText
   const s = useRef<{ stream?: MediaStream; ctx?: AudioContext; rec?: any; mr?: MediaRecorder; chunks: Blob[]; timers: number[]; running: boolean; inflight: boolean; inflight_n: number; lang: string; langVotes: Record<string, number>; committed: string; interim: string; finalSeq: number; endSegment?: () => Promise<void>; restarts: number; muted: boolean; engine: string | null; t0?: number; peak?: number }>({ chunks: [], timers: [], running: false, inflight: false, inflight_n: 0, lang: '', langVotes: {}, committed: '', interim: '', finalSeq: 0, restarts: 0, muted: false, engine: null })
 
@@ -55,17 +55,18 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
     mr.ondataavailable = (e) => e.data.size && x.chunks.push(e.data)
     mr.start(500)
     const L = live.current
-    L.seq = 0; L.texts = []; L.pending = 0; L.lang = ''; L.lastLen = 2; L.waiters = []; L.seg = undefined
+    L.seq = 0; L.texts = []; L.pending = 0; L.lang = ''; L.lastLen = 2; L.waiters = []; L.seg = undefined; L.poor = false
     const ctx = x.ctx
     if (ctx && x.stream && typeof ctx.createScriptProcessor === 'function') {
       try {
         const emit = () => { if (!x.muted) cb.current(L.texts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()) }
         const send = (pcm: Float32Array[], secs: number) => {
           const n = L.seq++; L.pending++; L.lastLen = secs
-          const attempt = (left: number): Promise<{ text: string; language?: string }> =>
+          const attempt = (left: number): Promise<{ text: string; language?: string; poor?: boolean }> =>
             transcribe(toWav16k(pcm, ctx.sampleRate), langRef.current, true, L.lang || localStorage.getItem('docbrain.lastSpoken') || '', !!L.lang).catch((e) => (left > 0 ? attempt(left - 1) : Promise.reject(e)))
           void attempt(1).then((r) => {
             L.texts[n] = (r.text || '').trim()
+            if (r.poor) L.poor = true
             if (r.text && r.language && ['gu', 'hi', 'en', 'mr'].includes(r.language) && langRef.current === 'auto') L.lang = r.language
           }).catch(() => { L.texts[n] = '' }).finally(() => { L.pending--; emit(); if (L.pending === 0) L.waiters.splice(0).forEach((w) => w()) })
         }
@@ -159,7 +160,7 @@ export function useDictation(onText: (text: string) => void, lang = 'auto') {
       const text = L.texts.filter(Boolean).join(' ').replace(/\s+/g, ' ').trim()
       if (!x.muted && text) { cb.current(text); setHeard(L.lang || (langRef.current !== 'auto' ? langRef.current : '')); if (L.lang) localStorage.setItem('docbrain.lastSpoken', L.lang) }
       else if (!x.muted && (x.peak ?? 0) <= 3) setError('No sound was picked up. Check that your microphone is not muted, then try again.')
-      else if (!x.muted) setError('No words were recognised. Speak a little closer to the microphone and try again.')
+      else if (!x.muted) setError(L.poor ? 'Your voice was too quiet, or the room too noisy, to make out any words. Move closer to the microphone (or to a quieter place) and try again.' : 'No words were recognised. Speak a little closer to the microphone and try again.')
       cleanup(); return
     }
     if (x.engine === 'whisper' && x.mr && x.mr.state !== 'inactive') {

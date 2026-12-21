@@ -82,7 +82,7 @@ def decide(probs: dict, gu_text: str, hi_text: str, en_text: str = "") -> tuple[
     return best, info
 
 
-def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = False) -> tuple[str | None, list[str], dict]:
+def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = False, careful: bool = False) -> tuple[str | None, list[str], dict]:
     """The whole language decision as ONE pure function, used by the speech worker and by the tests alike.
     probs: Whisper (base) language shares; texts: what each specialist model has written so far ("gu", "hi", "en");
     hint: the language of the sentence before ("gu" or "hi"): its model is asked first, and when its words plainly agree no other model needs to listen.
@@ -91,7 +91,7 @@ def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = 
     Returns (language, [models still to run], scores). While the language is None, the listed models must write the start of the recording and the function is called again.
     The cheapest evidence is used first, so a plain Gujarati sentence needs one model and a plain Hindi or English one needs two or three."""
     en = probs.get("en", 0.0)
-    if max(probs, key=probs.get) == "en" and en >= 0.7:
+    if max(probs, key=probs.get) == "en" and en >= 0.7 and not careful:      # (careful = very quiet or noisy audio, where Whisper calls plain noise English)
         return "en", [], {}
     if probs.get("mr", 0.0) >= 0.6:               # Whisper is rarely sure about Marathi (on recorded Gujarati and Hindi it never gave Marathi more than 27 %), so when it is, believe it
         return "mr", [], {"mr_share": round(probs["mr"], 2)}
@@ -116,6 +116,8 @@ def next_step(probs: dict, texts: dict, hint: str | None = None, sticky: bool = 
     if need:
         return None, need, {}
     best, scores = decide(probs, texts["gu"], texts["hi"], texts.get("en", ""))
+    if careful and best == "en" and not (hits_en(texts.get("en", "")) >= 0.6 and len(texts.get("en", "").split()) >= 4):
+        best = max(("gu", "hi"), key=lambda k: scores.get(k, -9))             # in a very noisy recording a few English-looking words are not enough
     if sticky and hint in ("gu", "hi") and best != hint and scores.get("runner_up") == hint and scores.get("margin", 1) < 0.6:
         best = hint                                                              # inside one dictation, a close call goes to the language of the sentences before (the first sentence of a dictation is judged on its own words)
     return best, [], scores

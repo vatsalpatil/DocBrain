@@ -165,12 +165,12 @@ def transcribe(path: str, timeout: float = 300, language: str | None = None, fin
     return live.run(path, language=language, model=_live_model(language, final), timeout=timeout, vad=True, beam=5 if final else 1).get("text", "")
 
 
-def transcribe_auto(path: str, timeout: float = 300, final: bool = False, hint: str | None = None, sticky: bool = False) -> tuple[str, str]:
+def transcribe_auto(path: str, timeout: float = 300, final: bool = False, hint: str | None = None, sticky: bool = False, careful: bool = False) -> tuple[str, str]:
     """Language not chosen: find it first (the detector compares what the Gujarati, Hindi and English models write, because Whisper alone calls short Gujarati "Hindi"),
     then decode once with the model made for that language. -> (text, language)"""
     d: dict = {}
     try:
-        d = live.call({"detect": path, **({"hint": hint, "sticky": sticky} if hint in ("gu", "hi") else {})}, timeout=timeout)
+        d = live.call({"detect": path, **({"hint": hint, "sticky": sticky} if hint in ("gu", "hi") else {}), **({"careful": True} if careful else {})}, timeout=timeout)
         lang = d.get("language") or "en"
     except Exception:
         lang = "en"
@@ -189,9 +189,10 @@ def analyze(path: str, **kw) -> dict:
     return batch.run(path, **kw)
 
 
-def detect(path: str, on_event=None) -> dict:
-    """Language spoken among English, Hindi, Gujarati and Marathi: {"language", "probs", "scores"}."""
-    return batch.call({"detect": path}, on_event=on_event)
+def detect(path: str, on_event=None, careful: bool = False) -> dict:
+    """Language spoken among English, Hindi, Gujarati and Marathi: {"language", "probs", "scores"}. careful: the recording is very quiet or noisy, so Whisper's "this is English" is not believed
+    (it says English for plain noise) and the models must really find words."""
+    return batch.call({"detect": path, **({"careful": True} if careful else {})}, on_event=on_event)
 
 
 def translate(texts: list[str], lang: str, on_event=None, small: bool = False) -> list[str]:
