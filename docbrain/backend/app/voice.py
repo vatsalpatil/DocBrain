@@ -422,20 +422,23 @@ def ai_language_judge(texts: dict, probs: dict) -> tuple[str, float] | None:
              f"Attempt C (an English speech model): {cands['en'] or '(nothing)'}"]
     if cands["mr"]:
         lines.append(f"Attempt D (a Marathi speech model, Devanagari letters): {cands['mr']}")
-    sys_p = ("Several speech recognition models listened to the SAME short audio, each forced to write in its own language, so at least two attempts are wrong and may be fluent-looking nonsense. "
-             "Decide which language was really spoken: gu (Gujarati), hi (Hindi), mr (Marathi) or en (English). Clues: the attempt in the right language forms natural words and grammar; "
-             "Marathi shows in the Devanagari attempt (आहे, आणि, मी, तुम्ही, केले, काय); English speech makes the Gujarati and Hindi attempts short or odd and the English attempt natural; "
-             "Gujarati makes the Gujarati attempt natural (છે, તમે, મને, શું, કઈ). Reply with JSON only: {\"language\":\"gu|hi|mr|en\",\"confidence\":0.0-1.0}.")
+    sys_p = ("Several speech models each wrote the SAME audio in their own language, so only one attempt is in the language really spoken and the others are nonsense that merely looks fluent. "
+             "Which language was spoken: gu (Gujarati), hi (Hindi), mr (Marathi) or en (English)? The right attempt forms natural words and grammar. "
+             "Marathi shows in Devanagari with words like आहे, आणि, मी, तुम्ही, केले, काय; Hindi with है, हैं, मुझे, आप, क्या; Gujarati with છે, તમે, મને, શું, કઈ. "
+             "Reply with just the two letters: gu, hi, mr or en.")
     raw = ""
-    for _try in range(2):                                           # free models are sometimes busy: one more try
+    for _try in range(2):                                           # free models are sometimes busy (and answer nothing to long or JSON style prompts): one more try
         raw = ai.complete(sys_p, "\n".join(lines), max_tokens=200, timeout=40, models=3)
         if raw:
             break
-    d = _json_from(raw or "")
-    try:
-        lang, conf = str(d["language"]).strip().lower(), float(d.get("confidence", 0))
-    except (TypeError, KeyError, ValueError):
+    m = re.search(r"\b(gu|hi|mr|en)\b", (raw or "").lower()) or re.search(r'"language"\s*:\s*"(gu|hi|mr|en)"', (raw or "").lower())
+    if not m:
         return None
+    lang = m.group(1)
+    try:
+        conf = float((_json_from(raw) or {}).get("confidence", 0.8))   # (the plain answer has no number: it counts as 0.8)
+    except (TypeError, ValueError, AttributeError):
+        conf = 0.8
     return (lang, conf) if lang in ("gu", "hi", "mr", "en") else None
 
 
