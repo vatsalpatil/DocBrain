@@ -1440,7 +1440,7 @@ def test_ai_reads_the_candidates_and_overrules_the_rules_only_when_sure(monkeypa
     texts = {"gu": "માર્ગલ મી દેટા સ્પેશિયલિસ્ટ હાઇ અને", "hi": "मजनाव वतसल आहे, मी एक डेटा स्फेशलिष्ट आहे, आणि", "en": ""}
     monkeypatch.setattr(ai, "complete", lambda *a, **k: '{"language": "mr", "confidence": 0.9}')
     assert voice.ai_language_judge(texts, {}) == ("mr", 0.9)
-    monkeypatch.setattr(ai, "complete", lambda *a, **k: "I think it is Marathi")                 # unusable answer: the rules stand
+    monkeypatch.setattr(ai, "complete", lambda *a, **k: "I am not able to tell")                       # unusable answer: the rules stand
     assert voice.ai_language_judge(texts, {}) is None
     monkeypatch.setattr(ai, "complete", lambda *a, **k: '{"language": "xx", "confidence": 1}')
     assert voice.ai_language_judge(texts, {}) is None
@@ -1459,7 +1459,7 @@ def test_real_marathi_recording_is_found_through_the_marathi_model_in_thorough_m
     assert langid.next_step(probs, {})[1] == ["gu"]
     assert langid.next_step(probs, {}, None, False, False, True)[1][:3] == ["gu", "hi", "mr"]         # thorough: every candidate model writes the start
     assert langid.next_step(probs, {"gu": gu, "hi": hi, "mr": mr}, None, False, False, True)[0] == "mr"
-    assert langid.next_step(probs, {"gu": gu, "hi": hi, "mr": ""}, None, False, False, True)[0] in ("gu", "hi")      # no Marathi model on this server: the rules as before
+    assert langid.next_step(probs, {"gu": gu, "hi": hi, "mr": ""}, None, False, False, True)[0] == "mr"            # no Marathi model on this server: the Gujarati and Hindi attempts still carry Marathi words
 
 
 def test_accurate_second_reading_is_offered_for_indian_languages_and_swapped_in_by_the_browser(client, monkeypatch):
